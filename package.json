@@ -1,0 +1,23 @@
+{
+  "name": "gemini-servicedesk",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AI-powered IT Service Desk for Google Chat — Apps Script backend, Google Sheets database, Gemini LLM (API key or Vertex AI).",
+  "scripts": {
+    "login": "clasp login",
+    "push": "clasp push",
+    "watch": "clasp push --watch",
+    "pull": "clasp pull",
+    "open": "clasp open-script",
+    "deploy": "clasp deploy --description \"$npm_config_desc\"",
+    "deployments": "clasp list-deployments",
+    "logs": "clasp tail-logs",
+    "versions": "clasp list-versions"
+  },
+  "devDependencies": {
+    "@google/clasp": "^3.0.6"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

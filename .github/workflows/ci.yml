@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  # Always runs — no secrets needed. Catches syntax + manifest errors fast.
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Syntax-check Apps Script (.gs as JS)
+        run: |
+          set -e
+          for f in src/*.gs; do
+            cp "$f" /tmp/_chk.js
+            node --check /tmp/_chk.js && echo "OK   $f"
+          done
+      - name: Validate JSON
+        run: |
+          set -e
+          for j in appsscript.json package.json; do
+            node -e "JSON.parse(require('fs').readFileSync('$j','utf8'))" && echo "OK   $j"
+          done
+      - name: Command/route parity
+        run: |
+          cases=$(grep -c "case SLASH_COMMANDS\." src/ChatHandlers.gs)
+          ids=$(grep -oE "^\s+[A-Z]+: [0-9]+" src/ChatHandlers.gs | wc -l)
+          echo "router cases=$cases command ids=$ids"
+          test "$cases" = "$ids"
+
+  # Pushes to Apps Script and runs the unit tests remotely.
+  # Requires repository secrets (see DEPLOYMENT.md > CI):
+  #   CLASPRC_JSON  — contents of your ~/.clasprc.json (clasp OAuth creds)
+  #   CLASP_JSON    — contents of .clasp.json (scriptId + projectId)
+  # Skipped automatically on forks / when the secret is absent.
+  push-and-test:
+    needs: lint
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install clasp
+        run: npm install -g @google/clasp@^3.0.6
+      - name: Restore clasp credentials
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          CLASP_JSON: ${{ secrets.CLASP_JSON }}
+        run: |
+          if [ -z "$CLASPRC_JSON" ]; then
+            echo "CLASPRC_JSON secret not set — skipping push/test."
+            exit 0
+          fi
+          printf '%s' "$CLASPRC_JSON" > "$HOME/.clasprc.json"
+          printf '%s' "$CLASP_JSON" > .clasp.json
+      - name: Push to Apps Script
+        run: clasp push --force
+      - name: Run unit tests remotely
+        # Requires the Apps Script API enabled and an API-executable deployment.
+        run: clasp run runUnitTests

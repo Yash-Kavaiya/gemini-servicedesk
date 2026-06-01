@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="140" viewBox="0 0 220 140" role="img" aria-label="Gemini Service Desk banner">
+  <defs>
+    <linearGradient id="bbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3B4CCA"/>
+      <stop offset="1" stop-color="#7B5BD6"/>
+    </linearGradient>
+    <linearGradient id="bspark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5EEAD4"/>
+      <stop offset="1" stop-color="#1FB6A6"/>
+    </linearGradient>
+  </defs>
+  <rect width="220" height="140" rx="16" fill="url(#bbg)"/>
+
+  <!-- mini bubble glyph -->
+  <g transform="translate(20 34)">
+    <path d="M 0 0 h 56 a 12 12 0 0 1 12 12 v 30 a 12 12 0 0 1 -12 12 H 22 l -14 14 v -14 H 0 a 12 12 0 0 1 -12 -12 V 12 A 12 12 0 0 1 0 0 Z"
+          transform="translate(12 6)" fill="#FFFFFF"/>
+    <g fill="#3B4CCA" opacity="0.9">
+      <rect x="20" y="18" width="44" height="6" rx="3"/>
+      <rect x="20" y="30" width="32" height="6" rx="3"/>
+      <rect x="20" y="42" width="24" height="6" rx="3"/>
+    </g>
+    <path d="M 0 -10 C 2 -3 4 -1 11 0 C 4 1 2 3 0 10 C -2 3 -4 1 -11 0 C -4 -1 -2 -3 0 -10 Z"
+          transform="translate(78 4)" fill="url(#bspark)"/>
+  </g>
+
+  <!-- wordmark -->
+  <text x="120" y="58" font-family="Google Sans, Arial, sans-serif" font-size="20" font-weight="700" fill="#FFFFFF">Gemini</text>
+  <text x="120" y="80" font-family="Google Sans, Arial, sans-serif" font-size="20" font-weight="700" fill="#FFFFFF">Service Desk</text>
+  <text x="120" y="104" font-family="Google Sans, Arial, sans-serif" font-size="10" fill="#E5E0FF">AI IT tickets in Google Chat</text>
+</svg>

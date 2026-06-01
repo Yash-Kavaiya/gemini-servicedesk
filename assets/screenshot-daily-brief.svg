@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800" font-family="Google Sans, Arial, sans-serif">
+  <defs>
+    <linearGradient id="dbar" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3B4CCA"/><stop offset="1" stop-color="#7B5BD6"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="800" fill="#F1F3F4"/>
+  <rect width="1280" height="64" fill="#FFFFFF"/>
+  <text x="32" y="40" font-size="20" font-weight="700" fill="#202124">Google Chat — IT Helpdesk space</text>
+
+  <!-- bot post -->
+  <circle cx="60" cy="132" r="18" fill="url(#dbar)"/>
+  <text x="92" y="124" font-size="15" font-weight="700" fill="#202124">Gemini Service Desk</text>
+  <text x="300" y="124" font-size="12" fill="#9AA0A6">8:00 AM · scheduled</text>
+  <text x="92" y="150" font-size="15" font-weight="600" fill="#202124">Daily service-desk brief</text>
+
+  <!-- report card -->
+  <rect x="92" y="170" width="620" height="430" rx="14" fill="#FFFFFF" stroke="#E0E0E0"/>
+  <text x="116" y="208" font-size="17" font-weight="700" fill="#202124">Open queue</text>
+  <text x="116" y="230" font-size="13" fill="#5F6368">14 open · 2 overdue</text>
+  <line x1="116" y1="248" x2="688" y2="248" stroke="#EEEEEE"/>
+
+  <!-- priority columns -->
+  <g text-anchor="middle">
+    <g>
+      <circle cx="170" cy="281" r="7" fill="#D93025"/><circle cx="313" cy="281" r="7" fill="#F29900"/>
+      <circle cx="456" cy="281" r="7" fill="#F9CD3A"/><circle cx="599" cy="281" r="7" fill="#BDC1C6"/>
+    </g>
+    <g font-size="13" fill="#9AA0A6">
+      <text x="192" y="286">P1</text><text x="335" y="286">P2</text><text x="478" y="286">P3</text><text x="621" y="286">P4</text>
+    </g>
+    <g font-size="30" font-weight="800" fill="#202124">
+      <text x="187" y="330">2</text><text x="330" y="330">3</text><text x="473" y="330">6</text><text x="616" y="330">3</text>
+    </g>
+  </g>
+  <line x1="116" y1="356" x2="688" y2="356" stroke="#EEEEEE"/>
+
+  <!-- gemini brief text -->
+  <g font-size="14" fill="#3C2E73">
+    <text x="116" y="392" font-weight="700" fill="#5B3FB8">Summary</text>
+    <text x="116" y="420">14 tickets open. 2 are P1 and both breach SLA — a VPN outage</text>
+    <text x="116" y="444">(INC-000123) and an email relay failure (INC-000131) need</text>
+    <text x="116" y="468">immediate ownership. P2 load is steady (3); P3 is the bulk (6).</text>
+    <text x="116" y="500" font-weight="700" fill="#5B3FB8">Top 3 to action</text>
+    <text x="116" y="528">1. INC-000123 — VPN won't connect (P1, unassigned, overdue)</text>
+    <text x="116" y="552">2. INC-000131 — Email relay down (P1, overdue)</text>
+    <text x="116" y="576">3. INC-000118 — Laptop won't boot (P2, 1h to SLA)</text>
+  </g>
+</svg>

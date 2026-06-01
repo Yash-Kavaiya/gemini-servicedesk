@@ -1,0 +1,19 @@
+# clasp / Apps Script
+.clasp.json
+.clasprc.json
+
+# Node
+node_modules/
+npm-debug.log*
+
+# Secrets — NEVER commit service account keys or API keys
+*.key
+*.pem
+service-account*.json
+secrets/
+.env
+.env.*
+
+# OS
+.DS_Store
+Thumbs.db

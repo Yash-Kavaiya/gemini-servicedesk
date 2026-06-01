@@ -1,0 +1,8 @@
+{
+  "scriptId": "REPLACE_WITH_YOUR_APPS_SCRIPT_ID",
+  "rootDir": ".",
+  "scriptExtensions": [".js", ".gs"],
+  "htmlExtensions": [".html"],
+  "filePushOrder": [],
+  "projectId": "REPLACE_WITH_YOUR_GCP_PROJECT_ID"
+}

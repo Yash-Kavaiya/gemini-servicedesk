@@ -1,0 +1,183 @@
+/**
+ * Tests.gs
+ * Zero-dependency test harness. Run from the Apps Script editor:
+ *   - runUnitTests()  : pure logic, no I/O, no network. Always safe.
+ *   - runAllTests()   : unit + integration (needs setupDatabase() done first).
+ *
+ * Results print to the execution log with a PASS/FAIL summary; runner throws if
+ * anything fails so it's CI-friendly via `clasp run` too.
+ */
+
+// ---- tiny assertion lib ----
+function assertEquals_(expected, actual, msg) {
+  if (String(expected) !== String(actual)) {
+    throw new Error((msg || 'assertEquals') + ' — expected <' + expected + '> got <' + actual + '>');
+  }
+}
+function assertDeepEquals_(expected, actual, msg) {
+  const a = JSON.stringify(expected), b = JSON.stringify(actual);
+  if (a !== b) throw new Error((msg || 'assertDeepEquals') + ' — expected ' + a + ' got ' + b);
+}
+function assertTrue_(cond, msg) {
+  if (!cond) throw new Error((msg || 'assertTrue') + ' — condition was falsy');
+}
+function assertThrows_(fn, msg) {
+  let threw = false;
+  try { fn(); } catch (e) { threw = true; }
+  if (!threw) throw new Error((msg || 'assertThrows') + ' — expected an error but none thrown');
+}
+
+/** Run a named list of test functions, collecting pass/fail. */
+function runSuite_(name, tests) {
+  let pass = 0, fail = 0;
+  const failures = [];
+  tests.forEach(function (t) {
+    try {
+      t.fn();
+      pass++;
+      console.log('  ✓ ' + t.name);
+    } catch (e) {
+      fail++;
+      failures.push(t.name + ': ' + e.message);
+      console.error('  ✗ ' + t.name + ' — ' + e.message);
+    }
+  });
+  console.log(name + ': ' + pass + ' passed, ' + fail + ' failed');
+  return { pass: pass, fail: fail, failures: failures };
+}
+
+// ---------- UNIT TESTS (pure, no I/O) ----------
+
+function test_truncate_() {
+  assertEquals_('abc', truncate_('abc', 10), 'short string unchanged');
+  assertEquals_('ab…', truncate_('abcdef', 3), 'long string ellipsized to length');
+  assertEquals_('', truncate_(null, 5), 'null safe');
+}
+
+function test_escapeHtml_() {
+  assertEquals_('a&lt;b&gt;&amp;c', escapeHtml_('a<b>&c'), 'escapes angle brackets and amp');
+  assertEquals_('', escapeHtml_(null), 'null safe');
+}
+
+function test_base64url_() {
+  // base64('foo') = 'Zm9v' (no padding, web-safe identical here)
+  assertEquals_('Zm9v', base64url_('foo'), 'web-safe base64 of "foo"');
+  assertTrue_(base64url_('any+/value').indexOf('=') === -1, 'no padding chars');
+}
+
+function test_paramsToObject_objectMap_() {
+  const ev = { common: { parameters: { ticketId: 'INC-000001', x: '2' } } };
+  assertDeepEquals_({ ticketId: 'INC-000001', x: '2' }, paramsToObject_(ev), 'object map passthrough');
+}
+
+function test_paramsToObject_array_() {
+  const ev = { action: { parameters: [{ key: 'ticketId', value: 'INC-000009' }] } };
+  assertDeepEquals_({ ticketId: 'INC-000009' }, paramsToObject_(ev), 'array form converted');
+}
+
+function test_formInputs_() {
+  const ev = { common: { formInputs: {
+    title: { stringInputs: { value: ['VPN down'] } },
+    description: { stringInputs: { value: ['cannot connect'] } }
+  } } };
+  assertDeepEquals_({ title: 'VPN down', description: 'cannot connect' }, formInputs_(ev), 'reads string inputs');
+  assertDeepEquals_({}, formInputs_({ common: {} }), 'missing inputs -> empty');
+}
+
+function test_config_invariants_() {
+  assertEquals_(12, CONFIG.TICKET_COLUMNS.length, 'ticket column count stable');
+  assertTrue_(CONFIG.PRIORITIES.indexOf('P1') === 0, 'P1 is highest priority');
+  assertTrue_(CONFIG.SLA_HOURS.P1 < CONFIG.SLA_HOURS.P4, 'P1 SLA tighter than P4');
+}
+
+function test_priority_icons_() {
+  ['P1', 'P2', 'P3', 'P4'].forEach(function (p) {
+    assertTrue_(!!PRIORITY_ICON[p], 'icon exists for ' + p);
+  });
+}
+
+function runUnitTests() {
+  console.log('=== Unit tests ===');
+  const r = runSuite_('Unit', [
+    { name: 'truncate_', fn: test_truncate_ },
+    { name: 'escapeHtml_', fn: test_escapeHtml_ },
+    { name: 'base64url_', fn: test_base64url_ },
+    { name: 'paramsToObject_ (object)', fn: test_paramsToObject_objectMap_ },
+    { name: 'paramsToObject_ (array)', fn: test_paramsToObject_array_ },
+    { name: 'formInputs_', fn: test_formInputs_ },
+    { name: 'config invariants', fn: test_config_invariants_ },
+    { name: 'priority icons', fn: test_priority_icons_ }
+  ]);
+  if (r.fail) throw new Error('Unit tests failed: ' + r.failures.join(' | '));
+  return r;
+}
+
+// ---------- INTEGRATION TESTS (need a DB; run setupDatabase() first) ----------
+
+/** Insert/find/update round-trip against a throwaway sheet. */
+function test_db_roundtrip_() {
+  const SHEET = 'TEST_TMP';
+  const HEADERS = ['ID', 'Name', 'Status'];
+  const ss = getDb();
+  // clean slate
+  const existing = ss.getSheetByName(SHEET);
+  if (existing) ss.deleteSheet(existing);
+  try {
+    insert(SHEET, HEADERS, { ID: 't1', Name: 'Alice', Status: 'NEW' });
+    const found = findOne(SHEET, HEADERS, function (r) { return r.ID === 't1'; });
+    assertTrue_(!!found, 'row found after insert');
+    assertEquals_('Alice', found.Name, 'name persisted');
+
+    const updated = updateByKey(SHEET, HEADERS, 'ID', 't1', { Status: 'DONE' });
+    assertEquals_('DONE', updated.Status, 'status updated in place');
+    assertEquals_('Alice', updated.Name, 'untouched field preserved');
+
+    const miss = updateByKey(SHEET, HEADERS, 'ID', 'nope', { Status: 'X' });
+    assertTrue_(miss === null, 'update of missing key returns null');
+  } finally {
+    const s = ss.getSheetByName(SHEET);
+    if (s) ss.deleteSheet(s); // cleanup
+  }
+}
+
+/** createTicket works even with Gemini unconfigured (graceful fallback). */
+function test_createTicket_offline_() {
+  const me = 'tester@example.com';
+  const t = createTicket(me, 'Printer offline', 'The 3rd-floor printer will not come online.');
+  try {
+    assertEquals_('OPEN', t.Status, 'new ticket is OPEN');
+    assertTrue_(CONFIG.PRIORITIES.indexOf(t.Priority) > -1, 'priority is valid');
+    assertTrue_(CONFIG.CATEGORIES.indexOf(t.Category) > -1, 'category is valid');
+    assertEquals_(me, t.Requester, 'requester set');
+    assertTrue_(/^INC-\d{6}$/.test(t.ID), 'id format INC-000000');
+    assertTrue_(new Date(t.SLA_Due) > new Date(t.Created), 'SLA due after creation');
+
+    const fetched = getTicket(t.ID);
+    assertTrue_(!!fetched, 'ticket retrievable by id');
+
+    const closed = setStatus(t.ID, 'CLOSED', me);
+    assertEquals_('CLOSED', closed.Status, 'status transition persists');
+  } finally {
+    // leave the row; it doubles as demo data. Comment out to keep DB clean.
+  }
+}
+
+function runIntegrationTests() {
+  console.log('=== Integration tests (DB) ===');
+  if (!getProp('DB_SPREADSHEET_ID', '')) {
+    throw new Error('No DB_SPREADSHEET_ID — run setupDatabase() before integration tests.');
+  }
+  const r = runSuite_('Integration', [
+    { name: 'db round-trip', fn: test_db_roundtrip_ },
+    { name: 'createTicket offline fallback', fn: test_createTicket_offline_ }
+  ]);
+  if (r.fail) throw new Error('Integration tests failed: ' + r.failures.join(' | '));
+  return r;
+}
+
+/** Run everything. */
+function runAllTests() {
+  const u = runUnitTests();
+  const i = runIntegrationTests();
+  console.log('=== TOTAL: ' + (u.pass + i.pass) + ' passed, ' + (u.fail + i.fail) + ' failed ===');
+}
