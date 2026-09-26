@@ -24,7 +24,7 @@ npm run login                 # opens browser; authorize clasp
 npx clasp create-script --title "Gemini Service Desk" --type standalone
 #   -> copy the printed scriptId into .clasp.json (scriptId field)
 
-npm run push                  # uploads src/*.gs + appsscript.json
+npm run push                  # uploads src/*.gs, src/*.html, and appsscript.json
 npm run open                  # opens the editor in your browser
 ```
 
@@ -111,6 +111,32 @@ npm run deployments        # copy the Deployment ID into the Chat API config abo
 
 After the Deployment ID is in the Chat API config, message your app in Google Chat
 (search its name → start a DM) and try `/ticket`.
+
+The Chat deployment and the ops dashboard are separate. Adding the web app does not
+change `onMessage` / `onCardClick`.
+
+---
+
+## 5b. Ops dashboard (web app)
+
+`src/Dashboard.gs` serves `src/Dashboard.html`. The page reads the live **Tickets**
+sheet through Script Property `DB_SPREADSHEET_ID` (`getRequiredProp` / `getDb()`).
+Do not paste the spreadsheet id into code. The current database id, for operators
+only, is `1XCAsx6U1eqqcPg7u_mggz5obZce6VbAP2qbpQTv2Um8`.
+
+`.claspignore` already re-includes `src/**/*.html` (with the `.gs` and `.js` rules),
+so `npm run push` uploads the dashboard.
+
+🧑‍💻 In the Apps Script editor:
+
+1. **Deploy → New deployment**.
+2. Gear icon → type **Web app**.
+3. **Execute as:** Me.
+4. **Who has access:** Anyone with a Google account, or **Anyone in this domain** for an internal rollout. The manifest default is `ANYONE` / `USER_DEPLOYING`; the deploy dialog can override it.
+5. **Deploy** and approve the spreadsheets consent if prompted.
+6. Copy the web app URL. It looks like `https://script.google.com/macros/s/<DEPLOYMENT_ID>/exec`. That URL is the dashboard — it is only known after this deploy.
+
+Open the URL, confirm the queue (or the empty state), and use **Refresh** after new Chat tickets land. Chart.js and Mermaid load from jsDelivr; if that CDN is blocked, the KPI cards, filters, architecture fallback, and ticket table still render.
 
 ---
 

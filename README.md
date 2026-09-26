@@ -15,7 +15,8 @@ Apps Script  (Code.gs entry points)
   ├─ Database.gs       Sheets CRUD (LockService-protected)
   ├─ GeminiService.gs  provider toggle: API key ⇄ Vertex AI
   ├─ Cards.gs          Cards v2 UI (cards, lists, dialogs)
-  └─ AuditLog.gs       append-only audit trail
+  ├─ AuditLog.gs       append-only audit trail
+  └─ Dashboard.gs      web-app ops console (doGet + Dashboard.html)
   ▼
 Google Sheets  (Tickets · AuditLog · Settings)   +   Gemini (gemini-2.5-flash)
 ```
@@ -28,6 +29,7 @@ Google Sheets  (Tickets · AuditLog · Settings)   +   Gemini (gemini-2.5-flash)
 - **AI queue brief** — `/report` on demand, plus a **scheduled daily brief** posted to a subscribed space (time-driven trigger).
 - **Dual Gemini provider** — flip `GEMINI_PROVIDER` between `apikey` (AI Studio free tier) and `vertex` (service account, enterprise) with **zero code changes**.
 - **Enterprise hardening** — LockService concurrency, exponential backoff on 429/5xx, audit log, least-privilege OAuth scopes, graceful Gemini-outage fallback.
+- **Ops dashboard** — a separate Apps Script web app (`doGet`) with queue KPIs, filters, charts, and the live ticket table. Chat cards stay in `Cards.gs`.
 
 ## Slash commands
 | Command | Action |
@@ -55,6 +57,8 @@ Google Sheets  (Tickets · AuditLog · Settings)   +   Gemini (gemini-2.5-flash)
 | `src/Config.gs` | Config + Script Properties |
 | `src/Setup.gs` | One-time bootstrap + smoke test |
 | `src/Tests.gs` | Unit + integration test suite (`runUnitTests` / `runAllTests`) |
+| `src/Dashboard.gs` | Web-app entry (`doGet`) and ticket bootstrap |
+| `src/Dashboard.html` | Ops dashboard UI (KPIs, filters, charts, ticket table) |
 
 ## Quick start
 1. `npm install` then `npm run login` (installs/authorizes [clasp](https://github.com/google/clasp)).
