@@ -138,9 +138,13 @@ so `npm run push` uploads the dashboard.
 3. **Execute as:** Me.
 4. **Who has access:** Anyone with a Google account, or **Anyone in this domain** for an internal rollout. The manifest default is `ANYONE` / `USER_DEPLOYING`; the deploy dialog can override it.
 5. **Deploy** and approve the spreadsheets consent if prompted.
-6. Copy the web app URL. It looks like `https://script.google.com/macros/s/<DEPLOYMENT_ID>/exec`. That URL is the dashboard — it is only known after this deploy.
+6. Copy the web app URL (`https://script.google.com/macros/s/<DEPLOYMENT_ID>/exec`).
 
-Open the URL, confirm the queue (or the empty state), and use **Refresh** after new Chat tickets land. Chart.js and Mermaid load from jsDelivr; if that CDN is blocked, the KPI cards, filters, architecture fallback, and ticket table still render.
+The current deployment is live:
+
+https://script.google.com/macros/s/AKfycbw5YTH44KpXnUQS0vVaJaecC0hhviUT2ZsPRQQ0TnEjF8bdvbn-Z-JT2D5zWubovvuAA/exec
+
+Open that URL, confirm the queue (or the empty state), and use **Refresh** after new Chat tickets land. A new deployment gets a new `/exec` URL; update this section when you replace it. Chart.js and Mermaid load from jsDelivr; if that CDN is blocked, the KPI cards, filters, architecture fallback, and ticket table still render.
 
 ---
 

@@ -29,7 +29,7 @@ Google Sheets  (Tickets · AuditLog · Settings)   +   Gemini (gemini-2.5-flash)
 - **AI queue brief** — `/report` on demand, plus a **scheduled daily brief** posted to a subscribed space (time-driven trigger).
 - **Dual Gemini provider** — flip `GEMINI_PROVIDER` between `apikey` (AI Studio free tier) and `vertex` (service account, enterprise) with **zero code changes**.
 - **Enterprise hardening** — LockService concurrency, exponential backoff on 429/5xx, audit log, least-privilege OAuth scopes, graceful Gemini-outage fallback.
-- **Ops dashboard** — a separate Apps Script web app (`doGet`) with queue KPIs, filters, charts, and the live ticket table. Chat cards stay in `Cards.gs`.
+- **Ops dashboard** — a separate Apps Script web app (`doGet` in `DashboardApi.gs`) with queue KPIs, filters, charts, and the live ticket table. Chat cards stay in `Cards.gs`. Live URL: https://script.google.com/macros/s/AKfycbw5YTH44KpXnUQS0vVaJaecC0hhviUT2ZsPRQQ0TnEjF8bdvbn-Z-JT2D5zWubovvuAA/exec
 
 ## Slash commands
 | Command | Action |
