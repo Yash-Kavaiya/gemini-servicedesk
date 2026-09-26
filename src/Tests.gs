@@ -96,6 +96,81 @@ function test_priority_icons_() {
   });
 }
 
+function test_dashboardFilterConfig_() {
+  var c = dashboardFilterConfig_();
+  assertDeepEquals_(CONFIG.STATUSES, c.statuses, 'statuses mirror CONFIG');
+  assertDeepEquals_(CONFIG.PRIORITIES, c.priorities, 'priorities mirror CONFIG');
+  assertDeepEquals_(CONFIG.CATEGORIES, c.categories, 'categories mirror CONFIG');
+  assertEquals_(7, c.resolvedWindowDays, 'resolved window is 7 days');
+  assertTrue_(c.activeStatuses.indexOf('OPEN') !== -1, 'OPEN is active');
+  assertTrue_(c.activeStatuses.indexOf('RESOLVED') === -1, 'RESOLVED is not active');
+}
+
+function test_toIsoTimestamp_() {
+  assertEquals_('', toIsoTimestamp_(null), 'null');
+  assertEquals_('', toIsoTimestamp_(''), 'empty string');
+  assertEquals_('2026-01-02T03:04:05.000Z',
+    toIsoTimestamp_(new Date('2026-01-02T03:04:05.000Z')), 'Date');
+  assertEquals_('2026-01-02T03:04:05.000Z',
+    toIsoTimestamp_('2026-01-02T03:04:05.000Z'), 'ISO string');
+  assertEquals_('2026-01-02T03:04:05.000Z',
+    toIsoTimestamp_(Date.parse('2026-01-02T03:04:05.000Z')), 'unix ms');
+  assertEquals_('2026-01-02T00:00:00.000Z', toIsoTimestamp_(46024), 'Sheets serial');
+  assertEquals_('not-a-date', toIsoTimestamp_('not-a-date'), 'unparsed text kept');
+}
+
+function test_serializeTicket_flags_() {
+  var now = Date.parse('2026-06-15T12:00:00.000Z');
+  var overdue = serializeTicket_({
+    ID: 'INC-000001', Status: 'OPEN', Priority: 'P1', Category: 'Network',
+    Requester: 'a@example.com', Assignee: '  ', Title: ' VPN ', Description: 'down',
+    GeminiSummary: 'VPN outage', Created: '2026-06-15T08:00:00.000Z',
+    Updated: '2026-06-15T08:00:00.000Z', SLA_Due: '2026-06-15T10:00:00.000Z',
+    _row: 2
+  }, now);
+  assertEquals_('INC-000001', overdue.ID, 'id');
+  assertEquals_('VPN', overdue.Title, 'title trimmed');
+  assertEquals_('', overdue.Assignee, 'blank assignee trimmed');
+  assertTrue_(overdue.slaOverdue === true, 'open ticket past SLA is overdue');
+  assertTrue_(overdue.resolvedRecent === false, 'open ticket is not resolved-recent');
+  assertTrue_(overdue._row === undefined, 'sheet row is not sent to the client');
+
+  var resolved = serializeTicket_({
+    ID: 'INC-000002', Status: 'RESOLVED', Priority: 'P3', Category: 'Software',
+    Requester: 'b@example.com', Assignee: 'c@example.com', Title: 'Install',
+    Description: 'need license', GeminiSummary: '',
+    Created: '2026-06-01T00:00:00.000Z', Updated: '2026-06-14T00:00:00.000Z',
+    SLA_Due: '2026-06-02T00:00:00.000Z'
+  }, now);
+  assertTrue_(resolved.slaOverdue === false, 'resolved ticket is not SLA-overdue');
+  assertTrue_(resolved.resolvedRecent === true, 'resolved inside 7 days');
+
+  var closedOld = serializeTicket_({
+    ID: 'INC-000003', Status: 'CLOSED', Priority: 'P4', Category: 'Other',
+    Requester: 'd@example.com', Assignee: 'e@example.com', Title: 'Old',
+    Description: '', GeminiSummary: '', Created: '2026-01-01T00:00:00.000Z',
+    Updated: '2026-01-02T00:00:00.000Z', SLA_Due: '2026-01-01T00:00:00.000Z'
+  }, now);
+  assertTrue_(closedOld.resolvedRecent === false, 'closed outside the window');
+  assertTrue_(serializeTicket_({ ID: '  ' }, now) === null, 'blank id row dropped');
+  assertTrue_(serializeTicket_(null, now) === null, 'null row dropped');
+}
+
+function test_sla_and_resolved_boundaries_() {
+  var now = Date.parse('2026-06-15T12:00:00.000Z');
+  var week = 7 * 24 * 60 * 60 * 1000;
+  assertTrue_(isTicketSlaOverdue_('IN_PROGRESS', '2026-06-15T11:59:59.000Z', now), 'past due');
+  assertTrue_(!isTicketSlaOverdue_('IN_PROGRESS', '2026-06-15T12:00:00.000Z', now), 'due now is not overdue');
+  assertTrue_(!isTicketSlaOverdue_('CLOSED', '2026-06-01T00:00:00.000Z', now), 'closed ignores SLA');
+  assertTrue_(!isTicketSlaOverdue_('OPEN', 'not-a-date', now), 'unparseable SLA is not overdue');
+  var edge = new Date(now - week).toISOString();
+  assertTrue_(isResolvedWithin_('CLOSED', edge, now, week), 'exactly 7 days counts');
+  var outside = new Date(now - week - 1).toISOString();
+  assertTrue_(!isResolvedWithin_('RESOLVED', outside, now, week), 'just outside 7 days');
+  assertTrue_(!isResolvedWithin_('OPEN', edge, now, week), 'open is not a resolution');
+  assertTrue_(!isResolvedWithin_('RESOLVED', '', now, week), 'missing Updated is not computable');
+}
+
 function runUnitTests() {
   console.log('=== Unit tests ===');
   const r = runSuite_('Unit', [
@@ -106,7 +181,11 @@ function runUnitTests() {
     { name: 'paramsToObject_ (array)', fn: test_paramsToObject_array_ },
     { name: 'formInputs_', fn: test_formInputs_ },
     { name: 'config invariants', fn: test_config_invariants_ },
-    { name: 'priority icons', fn: test_priority_icons_ }
+    { name: 'priority icons', fn: test_priority_icons_ },
+    { name: 'dashboard filter config', fn: test_dashboardFilterConfig_ },
+    { name: 'toIsoTimestamp_', fn: test_toIsoTimestamp_ },
+    { name: 'serializeTicket_ flags', fn: test_serializeTicket_flags_ },
+    { name: 'SLA and resolved boundaries', fn: test_sla_and_resolved_boundaries_ }
   ]);
   if (r.fail) throw new Error('Unit tests failed: ' + r.failures.join(' | '));
   return r;
