@@ -16,7 +16,7 @@ Apps Script  (Code.gs entry points)
   ├─ GeminiService.gs  provider toggle: API key ⇄ Vertex AI
   ├─ Cards.gs          Cards v2 UI (cards, lists, dialogs)
   ├─ AuditLog.gs       append-only audit trail
-  └─ Dashboard.gs      web-app ops console (doGet + Dashboard.html)
+  └─ DashboardApi.gs   web-app ops console (doGet + Dashboard.html)
   ▼
 Google Sheets  (Tickets · AuditLog · Settings)   +   Gemini (gemini-2.5-flash)
 ```
@@ -57,8 +57,8 @@ Google Sheets  (Tickets · AuditLog · Settings)   +   Gemini (gemini-2.5-flash)
 | `src/Config.gs` | Config + Script Properties |
 | `src/Setup.gs` | One-time bootstrap + smoke test |
 | `src/Tests.gs` | Unit + integration test suite (`runUnitTests` / `runAllTests`) |
-| `src/Dashboard.gs` | Web-app entry (`doGet`) and ticket bootstrap |
-| `src/Dashboard.html` | Ops dashboard UI (KPIs, filters, charts, ticket table) |
+| `src/DashboardApi.gs` | Web-app entry (`doGet`, `getDashboardData`). Not named `Dashboard.gs` — clasp would collide with the HTML file |
+| `src/Dashboard.html` | Ops dashboard UI (KPIs, filters, charts, ticket table), served as Apps Script file `src/Dashboard` |
 
 ## Quick start
 1. `npm install` then `npm run login` (installs/authorizes [clasp](https://github.com/google/clasp)).

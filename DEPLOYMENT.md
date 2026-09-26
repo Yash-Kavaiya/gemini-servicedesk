@@ -119,10 +119,14 @@ change `onMessage` / `onCardClick`.
 
 ## 5b. Ops dashboard (web app)
 
-`src/Dashboard.gs` serves `src/Dashboard.html`. The page reads the live **Tickets**
-sheet through Script Property `DB_SPREADSHEET_ID` (`getRequiredProp` / `getDb()`).
-Do not paste the spreadsheet id into code. The current database id, for operators
-only, is `1XCAsx6U1eqqcPg7u_mggz5obZce6VbAP2qbpQTv2Um8`.
+`src/DashboardApi.gs` serves `src/Dashboard.html` with
+`HtmlService.createHtmlOutputFromFile('src/Dashboard')`. The server file is not
+named `Dashboard.gs`: clasp drops extensions, so that name and `Dashboard.html`
+would both upload as the Apps Script file `src/Dashboard`. The page then calls
+`getDashboardData()`, which reads the live **Tickets** sheet through Script
+Property `DB_SPREADSHEET_ID` (`getRequiredProp` / `getDb()`). Do not paste the
+spreadsheet id into code. The current database id, for operators only, is
+`1XCAsx6U1eqqcPg7u_mggz5obZce6VbAP2qbpQTv2Um8`.
 
 `.claspignore` already re-includes `src/**/*.html` (with the `.gs` and `.js` rules),
 so `npm run push` uploads the dashboard.

@@ -171,14 +171,6 @@ function test_sla_and_resolved_boundaries_() {
   assertTrue_(!isResolvedWithin_('RESOLVED', '', now, week), 'missing Updated is not computable');
 }
 
-function test_dashboardJson_escapes_script_() {
-  var s = dashboardJsonForHtml_({ title: '</script><b>&' });
-  assertTrue_(s.indexOf('<') === -1, 'no raw <');
-  assertTrue_(s.indexOf('>') === -1, 'no raw >');
-  assertTrue_(s.indexOf('&') === -1, 'no raw &');
-  assertTrue_(s.indexOf('\\u003c') !== -1, 'angle bracket escaped');
-}
-
 function runUnitTests() {
   console.log('=== Unit tests ===');
   const r = runSuite_('Unit', [
@@ -193,8 +185,7 @@ function runUnitTests() {
     { name: 'dashboard filter config', fn: test_dashboardFilterConfig_ },
     { name: 'toIsoTimestamp_', fn: test_toIsoTimestamp_ },
     { name: 'serializeTicket_ flags', fn: test_serializeTicket_flags_ },
-    { name: 'SLA and resolved boundaries', fn: test_sla_and_resolved_boundaries_ },
-    { name: 'dashboard JSON escaping', fn: test_dashboardJson_escapes_script_ }
+    { name: 'SLA and resolved boundaries', fn: test_sla_and_resolved_boundaries_ }
   ]);
   if (r.fail) throw new Error('Unit tests failed: ' + r.failures.join(' | '));
   return r;

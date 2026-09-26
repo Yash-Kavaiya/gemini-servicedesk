@@ -425,7 +425,6 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js"></script>
   <script>
-    var BOOTSTRAP = <?!= bootstrapJson ?>;
     (function () {
       var COLUMNS = [
         { key: 'ID', label: 'ID' },
@@ -471,8 +470,8 @@
         });
         document.getElementById('ticket-head').addEventListener('click', onSortClick);
         window.addEventListener('hashchange', highlightHash);
-        applyBootstrap(BOOTSTRAP);
         renderMermaid();
+        refresh();
       }
 
       function currentTheme() {
@@ -531,12 +530,17 @@
               finish();
             })
             .withFailureHandler(function (err) {
-              showError(err && err.message ? err.message : String(err));
+              applyBootstrap({
+                tickets: [],
+                generatedAt: '',
+                config: {},
+                error: err && err.message ? err.message : String(err)
+              });
               finish();
             })
-            .getDashboardBootstrap();
+            .getDashboardData();
         } else {
-          applyBootstrap(BOOTSTRAP);
+          applyBootstrap({ tickets: [], generatedAt: '', config: {} });
           finish();
         }
       }

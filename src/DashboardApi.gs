@@ -1,6 +1,11 @@
 /**
- * Dashboard.gs
+ * DashboardApi.gs
  * Web-app operations console. Separate from the Chat Cards v2 UI in Cards.gs.
+ *
+ * This file is intentionally not named Dashboard.gs. clasp strips extensions, so
+ * src/Dashboard.gs and src/Dashboard.html would both become the Apps Script file
+ * "src/Dashboard" and one would overwrite the other. The HTML file keeps that
+ * name; doGet loads it with HtmlService.createHtmlOutputFromFile('src/Dashboard').
  *
  * Deploy: Apps Script editor → Deploy → New deployment → Web app
  *   Execute as: Me (USER_DEPLOYING)
@@ -10,9 +15,6 @@
  * (operator reference: 1XCAsx6U1eqqcPg7u_mggz5obZce6VbAP2qbpQTv2Um8).
  * Code must call getRequiredProp('DB_SPREADSHEET_ID') via getDb() / readAll —
  * never hardcode that id.
- *
- * clasp rootDir "." uploads src/Dashboard.html as the Apps Script file
- * "src/Dashboard". rootDir "src" uploads it as "Dashboard". doGet tries both.
  */
 
 const DASHBOARD_RESOLVED_WINDOW_DAYS = 7;
@@ -20,15 +22,13 @@ const DASHBOARD_ACTIVE_STATUSES = ['OPEN', 'IN_PROGRESS'];
 const DASHBOARD_RESOLVED_STATUSES = ['RESOLVED', 'CLOSED'];
 
 /**
- * Web-app entry point. Renders Dashboard.html with an embedded bootstrap so
- * the first paint does not wait on a second round trip.
+ * Web-app entry point. Serves the static dashboard page. Ticket data is loaded
+ * by the page via google.script.run.getDashboardData().
  * @param {Object} e Apps Script web-app event (unused; filters are client-side).
  * @return {GoogleAppsScript.HTML.HtmlOutput}
  */
 function doGet(e) {
-  const template = createDashboardTemplate_();
-  template.bootstrapJson = dashboardJsonForHtml_(loadDashboardPayload_());
-  return template.evaluate()
+  return HtmlService.createHtmlOutputFromFile('src/Dashboard')
     .setTitle('Gemini Service Desk — Dashboard')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
@@ -36,21 +36,39 @@ function doGet(e) {
 
 /**
  * Full ticket snapshot for the dashboard.
- * @return {{tickets: Object[], generatedAt: string, config: Object}}
+ * Sheet errors are returned on the payload so the page can show them; a thrown
+ * error would otherwise be a generic Apps Script failure in the browser.
+ * @return {{tickets: Object[], generatedAt: string, config: Object, error: (string|undefined)}}
  */
+function getDashboardData() {
+  try {
+    const rows = readAll(CONFIG.SHEET_TICKETS, CONFIG.TICKET_COLUMNS);
+    const nowMs = Date.now();
+    const tickets = [];
+    rows.forEach(function (row) {
+      const ticket = serializeTicket_(row, nowMs);
+      if (ticket) tickets.push(ticket);
+    });
+    return {
+      tickets: tickets,
+      generatedAt: new Date(nowMs).toISOString(),
+      config: dashboardFilterConfig_()
+    };
+  } catch (err) {
+    const message = err && err.message ? String(err.message) : String(err);
+    console.error('Dashboard data failed: ' + message);
+    return {
+      tickets: [],
+      generatedAt: new Date().toISOString(),
+      config: dashboardFilterConfig_(),
+      error: message
+    };
+  }
+}
+
+/** Alias kept so earlier client calls to getDashboardBootstrap still resolve. */
 function getDashboardBootstrap() {
-  const rows = readAll(CONFIG.SHEET_TICKETS, CONFIG.TICKET_COLUMNS);
-  const nowMs = Date.now();
-  const tickets = [];
-  rows.forEach(function (row) {
-    const ticket = serializeTicket_(row, nowMs);
-    if (ticket) tickets.push(ticket);
-  });
-  return {
-    tickets: tickets,
-    generatedAt: new Date(nowMs).toISOString(),
-    config: dashboardFilterConfig_()
-  };
+  return getDashboardData();
 }
 
 /** Filter lists and KPI windows the client must not invent on its own. */
@@ -148,46 +166,7 @@ function toIsoTimestamp_(value) {
   return new Date(parsed).toISOString();
 }
 
-/** JSON safe to embed in a <script> tag (closes no tags, no raw < or &). */
-function dashboardJsonForHtml_(value) {
-  return JSON.stringify(value)
-    .replace(/</g, '\\u003c')
-    .replace(/>/g, '\\u003e')
-    .replace(/&/g, '\\u0026')
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029');
-}
-
 // ---- internals ----
-
-function loadDashboardPayload_() {
-  try {
-    return getDashboardBootstrap();
-  } catch (err) {
-    const message = err && err.message ? String(err.message) : String(err);
-    console.error('Dashboard bootstrap failed: ' + message);
-    return {
-      tickets: [],
-      generatedAt: new Date().toISOString(),
-      config: dashboardFilterConfig_(),
-      error: message
-    };
-  }
-}
-
-/** Locate the HtmlService template under either clasp rootDir layout. */
-function createDashboardTemplate_() {
-  const names = ['src/Dashboard', 'Dashboard'];
-  const errors = [];
-  for (let i = 0; i < names.length; i++) {
-    try {
-      return HtmlService.createTemplateFromFile(names[i]);
-    } catch (err) {
-      errors.push(names[i] + ': ' + (err && err.message ? err.message : err));
-    }
-  }
-  throw new Error('Dashboard HTML not found. ' + errors.join(' | '));
-}
 
 function cellStr_(value) {
   if (value === null || value === undefined) return '';
