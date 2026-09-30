@@ -110,7 +110,7 @@
       box-shadow: var(--shadow);
     }
     button.btn:hover { border-color: var(--accent); }
-    button.btn:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
+    button.btn:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
       outline: 2px solid var(--accent);
       outline-offset: 2px;
     }
@@ -169,13 +169,37 @@
       gap: 12px;
     }
     label.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
-    input[type="search"], input[type="date"], select {
+    input[type="search"], input[type="date"], input[type="email"], input[type="text"], select, textarea {
       background: var(--surface-2);
       border: 1px solid var(--line);
       border-radius: 10px;
       padding: 8px 10px;
       width: 100%;
     }
+    textarea { min-height: 120px; resize: vertical; }
+    .nav {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin: 0 0 18px;
+    }
+    .nav a {
+      text-decoration: none;
+      color: var(--ink);
+      border: 1px solid var(--line);
+      background: var(--surface);
+      border-radius: 999px;
+      padding: 6px 14px;
+    }
+    .nav a[aria-current="page"] {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-color: transparent;
+    }
+    #register, #monitor, #dashboard { scroll-margin-top: 16px; }
+    .register-form { display: grid; gap: 12px; max-width: 640px; margin-top: 12px; }
+    .form-status { margin: 0; min-height: 1.4em; }
+    .form-status.ok { color: var(--accent); font-weight: 500; }
     .checks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 14px; }
     fieldset {
       margin: 0; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px 12px;
@@ -303,8 +327,35 @@
       </div>
     </header>
 
+    <nav class="nav" aria-label="Dashboard sections">
+      <a href="#register" data-section="register">Register</a>
+      <a href="#monitor" data-section="monitor">Monitor</a>
+      <a href="#dashboard" data-section="dashboard">Dashboard</a>
+    </nav>
+
     <p id="error-banner" class="banner" role="alert" hidden></p>
 
+    <section id="register" class="panel">
+      <h2>Register a ticket</h2>
+      <p class="sub">Gemini sets the priority, category, and a one-line summary when the ticket is created.</p>
+      <form id="register-form" class="register-form">
+        <label class="field">Your email
+          <input id="reg-email" name="email" type="email" required autocomplete="email" placeholder="you@company.com">
+        </label>
+        <label class="field">Title
+          <input id="reg-title" name="title" type="text" required maxlength="200" placeholder="Short summary">
+        </label>
+        <label class="field">Description
+          <textarea id="reg-description" name="description" required placeholder="What happened, and what you already tried"></textarea>
+        </label>
+        <div>
+          <button type="submit" class="btn primary" id="reg-submit">Create ticket</button>
+        </div>
+        <p id="reg-status" class="form-status" role="status"></p>
+      </form>
+    </section>
+
+    <section id="dashboard">
     <section class="kpis" aria-label="Queue summary">
       <article class="kpi">
         <p class="kpi-label">Open</p>
@@ -332,33 +383,7 @@
         <p class="kpi-hint" id="kpi-resolved-hint">RESOLVED or CLOSED, by Updated</p>
       </article>
     </section>
-    <p class="note">Counts follow the filters below. SLA and “resolved recently” flags are computed when the sheet is read.</p>
-
-    <section class="panel" id="filters" aria-label="Filters">
-      <div class="filter-head">
-        <h2>Filters</h2>
-        <button type="button" class="btn" id="clear-filters">Clear</button>
-      </div>
-      <div class="filter-grid">
-        <label class="field">Search
-          <input id="search" type="search" placeholder="Title, description, ID, or requester" autocomplete="off">
-        </label>
-        <label class="field">Assignee
-          <select id="assignee"></select>
-        </label>
-        <label class="field">Created from
-          <input id="created-from" type="date">
-        </label>
-        <label class="field">Created to
-          <input id="created-to" type="date">
-        </label>
-      </div>
-      <div class="checks">
-        <fieldset id="filter-priority"><legend>Priority</legend></fieldset>
-        <fieldset id="filter-status"><legend>Status</legend></fieldset>
-        <fieldset id="filter-category"><legend>Category</legend></fieldset>
-      </div>
-    </section>
+    <p class="note">Counts follow the filters in Monitor. SLA and “resolved recently” flags are computed when the sheet is read.</p>
 
     <section class="charts" aria-label="Charts">
       <article class="panel chart-card">
@@ -403,6 +428,34 @@
         <p class="sub">Chat traffic goes User / Google Chat → ChatHandlers → TicketService → Sheets DB, and TicketService talks to GeminiService in both directions. This dashboard reads Sheets DB on its own and does not render Chat cards.</p>
       </div>
     </section>
+    </section>
+
+    <section id="monitor">
+    <section class="panel" id="filters" aria-label="Filters">
+      <div class="filter-head">
+        <h2>Filters</h2>
+        <button type="button" class="btn" id="clear-filters">Clear</button>
+      </div>
+      <div class="filter-grid">
+        <label class="field">Search
+          <input id="search" type="search" placeholder="Title, description, ID, or requester" autocomplete="off">
+        </label>
+        <label class="field">Assignee
+          <select id="assignee"></select>
+        </label>
+        <label class="field">Created from
+          <input id="created-from" type="date">
+        </label>
+        <label class="field">Created to
+          <input id="created-to" type="date">
+        </label>
+      </div>
+      <div class="checks">
+        <fieldset id="filter-priority"><legend>Priority</legend></fieldset>
+        <fieldset id="filter-status"><legend>Status</legend></fieldset>
+        <fieldset id="filter-category"><legend>Category</legend></fieldset>
+      </div>
+    </section>
 
     <section class="panel" aria-labelledby="queue-title">
       <div class="table-head">
@@ -419,6 +472,7 @@
           <tbody id="ticket-body"></tbody>
         </table>
       </div>
+    </section>
     </section>
   </div>
 
@@ -469,9 +523,76 @@
           searchTimer = setTimeout(renderAll, 120);
         });
         document.getElementById('ticket-head').addEventListener('click', onSortClick);
-        window.addEventListener('hashchange', highlightHash);
+        document.getElementById('register-form').addEventListener('submit', submitRegister);
+        window.addEventListener('hashchange', function () {
+          syncNav();
+          highlightHash();
+        });
+        syncNav();
         renderMermaid();
         refresh();
+      }
+
+      function sectionFromHash() {
+        var name = (location.hash || '').replace(/^#/, '');
+        if (name === 'monitor' || name === 'dashboard' || name === 'register') return name;
+        return 'register';
+      }
+
+      function syncNav() {
+        var section = sectionFromHash();
+        document.querySelectorAll('.nav a').forEach(function (link) {
+          if (link.getAttribute('data-section') === section) link.setAttribute('aria-current', 'page');
+          else link.removeAttribute('aria-current');
+        });
+      }
+
+      function submitRegister(event) {
+        event.preventDefault();
+        var email = document.getElementById('reg-email').value.trim();
+        var title = document.getElementById('reg-title').value.trim();
+        var description = document.getElementById('reg-description').value.trim();
+        var status = document.getElementById('reg-status');
+        var btn = document.getElementById('reg-submit');
+        status.className = 'form-status';
+        status.textContent = '';
+        if (!email || email.indexOf('@') < 1) {
+          status.textContent = 'Enter a valid email address.';
+          return;
+        }
+        if (!title) {
+          status.textContent = 'Title is required.';
+          return;
+        }
+        if (!description) {
+          status.textContent = 'Description is required.';
+          return;
+        }
+        btn.disabled = true;
+        status.textContent = 'Creating ticket…';
+        function finish() { btn.disabled = false; }
+        if (!(window.google && google.script && google.script.run)) {
+          status.textContent = 'Ticket creation runs in the deployed web app.';
+          finish();
+          return;
+        }
+        google.script.run
+          .withSuccessHandler(function (ticket) {
+            var summary = ticket && ticket.GeminiSummary ? ' — ' + ticket.GeminiSummary : '';
+            status.className = 'form-status ok';
+            status.textContent = 'Created ' + (ticket && ticket.ID ? ticket.ID : 'ticket') +
+              (ticket && ticket.Priority ? ' · ' + ticket.Priority + ' / ' + ticket.Category : '') + summary;
+            document.getElementById('reg-title').value = '';
+            document.getElementById('reg-description').value = '';
+            finish();
+            refresh();
+          })
+          .withFailureHandler(function (err) {
+            status.className = 'form-status';
+            status.textContent = err && err.message ? err.message : String(err);
+            finish();
+          })
+          .createTicketFromForm(email, title, description);
       }
 
       function currentTheme() {

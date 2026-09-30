@@ -156,6 +156,13 @@ function test_serializeTicket_flags_() {
   assertTrue_(serializeTicket_(null, now) === null, 'null row dropped');
 }
 
+function test_createTicketFromForm_validation_() {
+  assertThrows_(function () { createTicketFromForm('', 'VPN down', 'Cannot connect'); }, 'blank email');
+  assertThrows_(function () { createTicketFromForm('not-an-email', 'VPN down', 'Cannot connect'); }, 'email shape');
+  assertThrows_(function () { createTicketFromForm('ada@example.com', '  ', 'Cannot connect'); }, 'blank title');
+  assertThrows_(function () { createTicketFromForm('ada@example.com', 'VPN down', '   '); }, 'blank description');
+}
+
 function test_sla_and_resolved_boundaries_() {
   var now = Date.parse('2026-06-15T12:00:00.000Z');
   var week = 7 * 24 * 60 * 60 * 1000;
@@ -185,7 +192,8 @@ function runUnitTests() {
     { name: 'dashboard filter config', fn: test_dashboardFilterConfig_ },
     { name: 'toIsoTimestamp_', fn: test_toIsoTimestamp_ },
     { name: 'serializeTicket_ flags', fn: test_serializeTicket_flags_ },
-    { name: 'SLA and resolved boundaries', fn: test_sla_and_resolved_boundaries_ }
+    { name: 'SLA and resolved boundaries', fn: test_sla_and_resolved_boundaries_ },
+    { name: 'createTicketFromForm validation', fn: test_createTicketFromForm_validation_ }
   ]);
   if (r.fail) throw new Error('Unit tests failed: ' + r.failures.join(' | '));
   return r;

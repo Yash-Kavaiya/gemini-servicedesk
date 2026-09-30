@@ -71,6 +71,28 @@ function getDashboardBootstrap() {
   return getDashboardData();
 }
 
+/**
+ * Create a ticket from the dashboard register form.
+ * Gemini classification happens inside createTicket. Returns the serialized row
+ * so the page can show the new id, priority, category, and summary.
+ * @param {string} email
+ * @param {string} title
+ * @param {string} description
+ * @return {Object}
+ */
+function createTicketFromForm(email, title, description) {
+  const requester = cellTrim_(email);
+  const ticketTitle = cellTrim_(title);
+  const ticketDescription = cellStr_(description).trim();
+  if (!requester || requester.indexOf('@') < 1) {
+    throw new Error('Enter a valid email address.');
+  }
+  if (!ticketTitle) throw new Error('Title is required.');
+  if (!ticketDescription) throw new Error('Description is required.');
+  const ticket = createTicket(requester, ticketTitle, ticketDescription);
+  return serializeTicket_(ticket, Date.now());
+}
+
 /** Filter lists and KPI windows the client must not invent on its own. */
 function dashboardFilterConfig_() {
   return {

@@ -142,7 +142,9 @@ so `npm run push` uploads the dashboard.
 
 The current deployment is live:
 
-https://script.google.com/macros/s/AKfycbw5YTH44KpXnUQS0vVaJaecC0hhviUT2ZsPRQQ0TnEjF8bdvbn-Z-JT2D5zWubovvuAA/exec
+https://script.google.com/macros/s/AKfycbx6JQth5FhkDHbJE7t_QpoNJCq4okZNSRUt5Y_o22JuA2dcHHfkYcChyvCgQfEzk9KlZg/exec
+
+Deep links: `#register` (new ticket), `#monitor` (queue table), `#dashboard` (KPIs and charts).
 
 Open that URL, confirm the queue (or the empty state), and use **Refresh** after new Chat tickets land. A new deployment gets a new `/exec` URL; update this section when you replace it. Chart.js and Mermaid load from jsDelivr; if that CDN is blocked, the KPI cards, filters, architecture fallback, and ticket table still render.
 
