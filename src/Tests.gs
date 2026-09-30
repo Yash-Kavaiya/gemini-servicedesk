@@ -102,8 +102,60 @@ function test_dashboardFilterConfig_() {
   assertDeepEquals_(CONFIG.PRIORITIES, c.priorities, 'priorities mirror CONFIG');
   assertDeepEquals_(CONFIG.CATEGORIES, c.categories, 'categories mirror CONFIG');
   assertEquals_(7, c.resolvedWindowDays, 'resolved window is 7 days');
+  assertEquals_(4, c.slaHours.P1, 'P1 SLA hours published to the web app');
+  assertTrue_(c.pages.indexOf('register') !== -1, 'register page is routable');
   assertTrue_(c.activeStatuses.indexOf('OPEN') !== -1, 'OPEN is active');
   assertTrue_(c.activeStatuses.indexOf('RESOLVED') === -1, 'RESOLVED is not active');
+  var blob = JSON.stringify(c);
+  assertTrue_(blob.indexOf('DB_SPREADSHEET') === -1, 'config does not name the spreadsheet property');
+  assertTrue_(blob.indexOf('API_KEY') === -1, 'config does not name secret keys');
+}
+
+function test_dashboard_routes_() {
+  assertEquals_('home', dashboardRouteFromRequest_(null).page, 'missing event is home');
+  assertEquals_('home', dashboardRouteFromRequest_({ parameter: { page: 'nope' } }).page, 'unknown page');
+  assertEquals_('register', dashboardRouteFromRequest_({ parameter: { page: 'Register' } }).page, 'register');
+  assertEquals_('monitor', dashboardRouteFromRequest_({ parameter: { page: 'queue' } }).page, 'queue alias');
+  var detail = dashboardRouteFromRequest_({ parameter: { page: 'ticket', id: 'inc-000007' } });
+  assertEquals_('detail', detail.page, 'ticket alias');
+  assertEquals_('INC-000007', detail.id, 'id normalized');
+  assertEquals_('', dashboardRouteFromRequest_({ parameter: { page: 'detail', id: 'DROP TABLE' } }).id, 'bad id dropped');
+  assertEquals_('', dashboardRouteFromRequest_({ parameter: { page: 'home', id: 'INC-000007' } }).id, 'id ignored off the detail page');
+  assertTrue_(dashboardPageTitle_('register', '').indexOf('Register') === 0, 'register title');
+}
+
+function test_parseTicketForm_and_guards_() {
+  var bad = parseTicketForm_({ title: 'Hi', description: 'short' });
+  assertTrue_(bad.ok === false, 'too short');
+  assertEquals_('title', bad.errors[0].field, 'title fails first');
+  var good = parseTicketForm_({
+    title: 'VPN outage',
+    description: 'Cannot connect from home office.',
+    requesterEmail: 'Ada@Example.com',
+    category: 'Network',
+    priority: 'P1'
+  });
+  assertTrue_(good.ok === true, 'valid form');
+  assertEquals_('Ada@Example.com', good.requesterEmail, 'email preserved');
+  assertEquals_('Network', good.category, 'category');
+  assertEquals_('P1', good.priority, 'priority');
+  var mail = parseTicketForm_({
+    title: 'Badge printer',
+    description: 'The lobby printer jams every morning.',
+    requesterEmail: 'not-an-email'
+  });
+  assertTrue_(mail.ok === false, 'bad email');
+  var rejected = createTicketFromForm({ title: '  ', description: '' });
+  assertTrue_(rejected.ok === false, 'blank form does not write a ticket');
+  assertTrue_(rejected.error.indexOf('Title') !== -1, 'blank form names the title');
+  var formula = guardSheetText_('=HYPERLINK("http://evil")', 180);
+  assertEquals_("'", formula.charAt(0), 'formula guarded');
+  assertEquals_('=HYPERLINK("http://evil")', displayText_(formula), 'display strips guard');
+  assertEquals_('INC-000015', sanitizeTicketId_('inc-000015'), 'ticket id normalized');
+  assertEquals_('', sanitizeTicketId_('INC-12AB'), 'non numeric id rejected');
+  var safe = publicErrorMessage_(new Error('bad AIzaSyAaaaaaaaaaaaaaaaaaaaa key'));
+  assertTrue_(safe.indexOf('AIza') === -1, 'key redacted');
+  assertTrue_(safe.indexOf('[redacted]') !== -1, 'placeholder');
 }
 
 function test_toIsoTimestamp_() {
@@ -154,6 +206,15 @@ function test_serializeTicket_flags_() {
   assertTrue_(closedOld.resolvedRecent === false, 'closed outside the window');
   assertTrue_(serializeTicket_({ ID: '  ' }, now) === null, 'blank id row dropped');
   assertTrue_(serializeTicket_(null, now) === null, 'null row dropped');
+
+  var guarded = serializeTicket_({
+    ID: 'INC-000010', Status: 'OPEN', Priority: 'P3', Category: 'Other',
+    Requester: 'a@example.com', Assignee: '', Title: "'=cmd", Description: 'normal text',
+    GeminiSummary: '', Created: '2026-06-15T08:00:00.000Z',
+    Updated: '2026-06-15T08:00:00.000Z', SLA_Due: '2026-06-16T08:00:00.000Z'
+  }, now);
+  assertEquals_('=cmd', guarded.Title, 'formula guard apostrophe hidden');
+  assertEquals_('normal text', guarded.Description, 'plain description unchanged');
 }
 
 function test_sla_and_resolved_boundaries_() {
@@ -183,6 +244,8 @@ function runUnitTests() {
     { name: 'config invariants', fn: test_config_invariants_ },
     { name: 'priority icons', fn: test_priority_icons_ },
     { name: 'dashboard filter config', fn: test_dashboardFilterConfig_ },
+    { name: 'dashboard routes', fn: test_dashboard_routes_ },
+    { name: 'ticket form guards', fn: test_parseTicketForm_and_guards_ },
     { name: 'toIsoTimestamp_', fn: test_toIsoTimestamp_ },
     { name: 'serializeTicket_ flags', fn: test_serializeTicket_flags_ },
     { name: 'SLA and resolved boundaries', fn: test_sla_and_resolved_boundaries_ }

@@ -34,6 +34,31 @@ jobs:
           ids=$(grep -oE "^\s+[A-Z]+: [0-9]+" src/ChatHandlers.gs | wc -l)
           echo "router cases=$cases command ids=$ids"
           test "$cases" = "$ids"
+      - name: No clasp HTML/GS basename clash
+        run: |
+          set -e
+          test ! -e src/Dashboard.gs
+          test -e src/Dashboard.html
+          test -e src/DashboardApi.gs
+          node -e "
+            const fs = require('fs');
+            const names = fs.readdirSync('src');
+            const gs = new Set();
+            const html = new Set();
+            for (const fn of names) {
+              const dot = fn.lastIndexOf('.');
+              const base = fn.slice(0, dot);
+              const ext = fn.slice(dot);
+              if (ext === '.gs') gs.add(base);
+              if (ext === '.html') html.add(base);
+            }
+            const clash = [...gs].filter((name) => html.has(name));
+            if (clash.length) {
+              console.error('clasp basename clash: ' + clash.join(', '));
+              process.exit(1);
+            }
+            console.log('OK no clasp basename clash');
+          "
 
   # Pushes to Apps Script and runs the unit tests remotely.
   # Requires repository secrets (see DEPLOYMENT.md > CI):

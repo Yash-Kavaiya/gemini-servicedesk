@@ -1,1116 +1,313 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Gemini Service Desk — Dashboard</title>
+  <meta name="description" content="Gemini Service Desk operations console for Google Workspace IT.">
+  <title>Gemini Service Desk</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e6b52'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-size='16' font-family='sans-serif' fill='white'%3EG%3C/text%3E%3C/svg%3E">
-  <script>
-    (function () {
-      try {
-        var saved = localStorage.getItem('gsd-theme');
-        var theme = saved || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
-        document.documentElement.setAttribute('data-theme', theme);
-      } catch (e) {
-        document.documentElement.setAttribute('data-theme', 'dark');
-      }
-    })();
-  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231a73e8'/%3E%3Cpath d='M8 13h16v2H8zm0 4h16v2H8z' fill='%23fff'/%3E%3C/svg%3E">
   <style>
-    :root {
-      color-scheme: dark;
-      --bg: #121410;
-      --surface: #1b1e19;
-      --surface-2: #242822;
-      --ink: #f4f0e6;
-      --muted: #b7b1a4;
-      --line: #34382f;
-      --accent: #3cba96;
-      --accent-ink: #06281e;
-      --danger: #ff8d7d;
-      --danger-bg: #3a221e;
-      --warn: #e2b15a;
-      --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 32px rgba(0, 0, 0, 0.28);
-      --sans: "IBM Plex Sans", "Segoe UI", sans-serif;
-      --mono: "IBM Plex Mono", ui-monospace, monospace;
-      --radius: 14px;
-      --p1: #b42318;
-      --p2: #b54708;
-      --p3: #0f6e56;
-      --p4: #3f4c44;
-    }
-    [data-theme="light"] {
-      color-scheme: light;
-      --bg: #efece4;
-      --surface: #fbfaf6;
-      --surface-2: #f3f0e8;
-      --ink: #1a1916;
-      --muted: #5e5a52;
-      --line: #ddd6c8;
-      --accent: #0e6b52;
-      --accent-ink: #f4fffb;
-      --danger: #9f2d2d;
-      --danger-bg: #f8e6e2;
-      --warn: #8a4b08;
-      --shadow: 0 1px 2px rgba(40, 32, 16, 0.06), 0 10px 28px rgba(40, 32, 16, 0.05);
-      --p4: #4b5560;
-    }
-    * { box-sizing: border-box; }
-    html, body { margin: 0; padding: 0; }
-    body {
-      min-height: 100vh;
-      font-family: var(--sans);
-      background:
-        radial-gradient(1200px 480px at 10% -10%, rgba(60, 186, 150, 0.16), transparent 55%),
-        var(--bg);
-      color: var(--ink);
-      line-height: 1.45;
-    }
-    a { color: var(--accent); }
-    button, input, select { font: inherit; color: inherit; }
-    .skip {
-      position: absolute;
-      left: 12px;
-      top: -40px;
-      background: var(--accent);
-      color: var(--accent-ink);
-      padding: 8px 12px;
-      border-radius: 8px;
-      z-index: 5;
-    }
-    .skip:focus { top: 12px; }
-    .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 20px 64px; }
-    header.top {
-      display: flex;
-      justify-content: space-between;
-      gap: 16px;
-      align-items: flex-start;
-      margin-bottom: 22px;
-    }
-    .brand { display: flex; gap: 14px; align-items: flex-start; }
-    .mark {
-      width: 42px; height: 42px; border-radius: 12px;
-      display: grid; place-items: center;
-      background: var(--accent); color: var(--accent-ink);
-      font-family: var(--mono); font-weight: 600; letter-spacing: -0.04em;
-      flex: none;
-    }
-    h1 { font-size: 22px; line-height: 1.2; margin: 0 0 4px; letter-spacing: -0.02em; }
-    .sub { margin: 0; color: var(--muted); font-size: 14px; }
-    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
-    button.btn, .btn {
-      border: 1px solid var(--line);
-      background: var(--surface);
-      border-radius: 999px;
-      padding: 8px 14px;
-      cursor: pointer;
-      box-shadow: var(--shadow);
-    }
-    button.btn:hover { border-color: var(--accent); }
-    button.btn:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: 2px;
-    }
-    button.btn:disabled { opacity: 0.65; cursor: progress; }
-    button.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
-    .spin { display: inline-block; }
-    button.is-busy .spin { animation: spin 0.8s linear infinite; }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    @media (prefers-reduced-motion: reduce) {
-      button.is-busy .spin { animation: none; }
-    }
-    .banner {
-      background: var(--danger-bg);
-      color: var(--ink);
-      border: 1px solid var(--danger);
-      border-radius: var(--radius);
-      padding: 12px 14px;
-      margin-bottom: 16px;
-    }
-    .kpis {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-      gap: 12px;
-      margin-bottom: 16px;
-    }
-    .kpi {
-      background: var(--surface);
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-      padding: 14px 14px 12px;
-      box-shadow: var(--shadow);
-      border-top: 3px solid var(--accent);
-    }
-    .kpi.danger { border-top-color: var(--danger); }
-    .kpi.warn { border-top-color: var(--warn); }
-    .kpi-label { margin: 0; color: var(--muted); font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; }
-    .kpi-value { margin: 6px 0 2px; font-family: var(--mono); font-size: 32px; letter-spacing: -0.04em; }
-    .kpi-hint { margin: 0; color: var(--muted); font-size: 12px; }
-    .note { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
-    .panel {
-      background: var(--surface);
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-      padding: 16px;
-      box-shadow: var(--shadow);
-      margin-bottom: 16px;
-    }
-    .panel h2 { margin: 0; font-size: 16px; letter-spacing: -0.01em; }
-    .panel-head, .filter-head, .table-head {
-      display: flex; justify-content: space-between; gap: 12px; align-items: baseline;
-      margin-bottom: 12px;
-    }
-    .filter-grid {
-      display: grid;
-      grid-template-columns: 1.4fr 1fr 0.7fr 0.7fr;
-      gap: 12px;
-    }
-    label.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
-    input[type="search"], input[type="date"], select {
-      background: var(--surface-2);
-      border: 1px solid var(--line);
-      border-radius: 10px;
-      padding: 8px 10px;
-      width: 100%;
-    }
-    .checks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 14px; }
-    fieldset {
-      margin: 0; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px 12px;
-      background: var(--surface-2);
-    }
-    legend { padding: 0 6px; color: var(--muted); font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; }
-    .choice { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 14px; color: var(--ink); }
-    .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
-    .chart-card { margin: 0; }
-    .chart-box { position: relative; height: 240px; }
-    .chart-box canvas { width: 100% !important; height: 100% !important; }
-    .empty-chart, .empty-table {
-      color: var(--muted);
-      border: 1px dashed var(--line);
-      border-radius: 12px;
-      display: grid; place-items: center;
-      height: 100%;
-      margin: 0;
-      text-align: center;
-      padding: 12px;
-    }
-    .empty-table { height: auto; min-height: 88px; }
-    .caption { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
-    .arch-grid { display: grid; grid-template-columns: 1.4fr 0.8fr; gap: 16px; align-items: center; }
-    .flow { display: flex; flex-direction: column; gap: 10px; }
-    .flow-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .node {
-      background: var(--surface-2);
-      border: 1px solid var(--line);
-      border-radius: 12px;
-      padding: 10px 12px;
-      font-weight: 500;
-    }
-    .node strong { display: block; font-size: 13px; }
-    .node span { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
-    .arrow { color: var(--accent); font-family: var(--mono); }
-    .branch {
-      margin-left: 12px;
-      padding-left: 12px;
-      border-left: 2px solid var(--accent);
-      color: var(--muted);
-      font-size: 14px;
-    }
-    .mermaid-wrap { overflow-x: auto; }
-    .mermaid-wrap svg { max-width: 100%; height: auto; }
-    .table-scroll { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 14px; }
-    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-    th button {
-      background: none; border: 0; padding: 0; cursor: pointer; color: var(--muted);
-      font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase;
-    }
-    th[aria-sort="ascending"] button::after { content: " ↑"; color: var(--accent); }
-    th[aria-sort="descending"] button::after { content: " ↓"; color: var(--accent); }
-    tbody tr:hover { background: var(--surface-2); }
-    tr.overdue { background: var(--danger-bg); }
-    tr.overdue td:first-child { box-shadow: inset 3px 0 0 var(--danger); }
-    tr.linked { outline: 2px solid var(--accent); outline-offset: -2px; }
-    .id-link { font-family: var(--mono); font-weight: 600; text-decoration: none; }
-    .id-link:hover { text-decoration: underline; }
-    .badge {
-      display: inline-block;
-      border-radius: 999px;
-      padding: 2px 8px;
-      font-family: var(--mono);
-      font-size: 12px;
-      letter-spacing: 0.02em;
-      color: #fff;
-    }
-    .badge-P1 { background: var(--p1); }
-    .badge-P2 { background: var(--p2); }
-    .badge-P3 { background: var(--p3); }
-    .badge-P4 { background: var(--p4); }
-    .status {
-      display: inline-block;
-      border: 1px solid var(--line);
-      border-radius: 999px;
-      padding: 2px 8px;
-      font-size: 12px;
-      background: var(--surface-2);
-    }
-    .overdue-pill {
-      display: inline-block;
-      margin-left: 6px;
-      color: var(--danger);
-      font-size: 12px;
-      font-weight: 600;
-    }
-    .title-main { font-weight: 500; }
-    .title-sub {
-      color: var(--muted);
-      font-size: 12px;
-      max-width: 340px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .muted { color: var(--muted); }
-    .visually-hidden {
-      position: absolute !important;
-      height: 1px; width: 1px;
-      overflow: hidden;
-      clip: rect(1px, 1px, 1px, 1px);
-    }
-    @media (max-width: 900px) {
-      .filter-grid, .checks, .charts, .arch-grid { grid-template-columns: 1fr; }
-      header.top { flex-direction: column; }
-    }
+<?!= include('src/ConsoleStyles') ?>
   </style>
 </head>
 <body>
-  <a class="skip" href="#ticket-table">Skip to tickets</a>
-  <div class="wrap">
-    <header class="top">
-      <div class="brand">
-        <div class="mark" aria-hidden="true">G</div>
-        <div>
-          <h1>Gemini Service Desk — Dashboard</h1>
-          <p class="sub">Live queue from the Tickets sheet. Updated <time id="generated-at">—</time>.</p>
-        </div>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="appbar">
+    <div class="appbar-inner">
+      <a class="brand" href="#dashboard">
+        <svg class="logo" width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="8" fill="#1a73e8"/>
+          <path d="M9 12.5h14a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H9A1.5 1.5 0 0 1 7.5 22v-8A1.5 1.5 0 0 1 9 12.5z" fill="none" stroke="#fff" stroke-width="1.6"/>
+          <path d="M7.5 16.5h17" stroke="#fff" stroke-width="1.6"/>
+          <circle cx="12" cy="16.5" r="1.15" fill="#fbbc04"/>
+          <circle cx="16" cy="16.5" r="1.15" fill="#34a853"/>
+          <circle cx="20" cy="16.5" r="1.15" fill="#fff"/>
+        </svg>
+        <span>
+          <span class="brand-name">Gemini Service Desk</span>
+          <span class="brand-product">Workspace IT</span>
+        </span>
+      </a>
+      <nav class="nav" aria-label="Primary">
+        <a href="#dashboard" data-nav="home">Home</a>
+        <a href="#register" data-nav="register">Register</a>
+        <a href="#monitor" data-nav="monitor">Queue</a>
+        <a href="#detail" data-nav="detail" id="nav-detail">Ticket</a>
+      </nav>
+      <div class="appbar-end">
+        <span class="updated" id="updated-label">Not loaded yet</span>
+        <button type="button" class="btn" id="refresh-btn">Refresh</button>
       </div>
-      <div class="actions">
-        <button type="button" class="btn" id="theme-toggle">Switch to light</button>
-        <button type="button" class="btn primary" id="refresh"><span class="spin" aria-hidden="true">↻</span> Refresh</button>
-      </div>
-    </header>
+    </div>
+    <div class="progress" role="progressbar" aria-hidden="true"><span></span></div>
+  </header>
 
-    <p id="error-banner" class="banner" role="alert" hidden></p>
-
-    <section class="kpis" aria-label="Queue summary">
-      <article class="kpi">
-        <p class="kpi-label">Open</p>
-        <p class="kpi-value" id="kpi-open">—</p>
-        <p class="kpi-hint">OPEN + in progress</p>
-      </article>
-      <article class="kpi warn">
-        <p class="kpi-label">P1</p>
-        <p class="kpi-value" id="kpi-p1">—</p>
-        <p class="kpi-hint">Still open or in progress</p>
-      </article>
-      <article class="kpi danger">
-        <p class="kpi-label">Overdue SLA</p>
-        <p class="kpi-value" id="kpi-overdue">—</p>
-        <p class="kpi-hint">Active tickets past SLA due</p>
-      </article>
-      <article class="kpi">
-        <p class="kpi-label">Unassigned</p>
-        <p class="kpi-value" id="kpi-unassigned">—</p>
-        <p class="kpi-hint">Active tickets with no assignee</p>
-      </article>
-      <article class="kpi">
-        <p class="kpi-label" id="kpi-resolved-label">Resolved (7d)</p>
-        <p class="kpi-value" id="kpi-resolved">—</p>
-        <p class="kpi-hint" id="kpi-resolved-hint">RESOLVED or CLOSED, by Updated</p>
-      </article>
-    </section>
-    <p class="note">Counts follow the filters below. SLA and “resolved recently” flags are computed when the sheet is read.</p>
-
-    <section class="panel" id="filters" aria-label="Filters">
-      <div class="filter-head">
-        <h2>Filters</h2>
-        <button type="button" class="btn" id="clear-filters">Clear</button>
-      </div>
-      <div class="filter-grid">
-        <label class="field">Search
-          <input id="search" type="search" placeholder="Title, description, ID, or requester" autocomplete="off">
-        </label>
-        <label class="field">Assignee
-          <select id="assignee"></select>
-        </label>
-        <label class="field">Created from
-          <input id="created-from" type="date">
-        </label>
-        <label class="field">Created to
-          <input id="created-to" type="date">
-        </label>
-      </div>
-      <div class="checks">
-        <fieldset id="filter-priority"><legend>Priority</legend></fieldset>
-        <fieldset id="filter-status"><legend>Status</legend></fieldset>
-        <fieldset id="filter-category"><legend>Category</legend></fieldset>
-      </div>
-    </section>
-
-    <section class="charts" aria-label="Charts">
-      <article class="panel chart-card">
-        <h2>Priority</h2>
-        <div class="chart-box" id="box-priority"></div>
-      </article>
-      <article class="panel chart-card">
-        <h2>Status</h2>
-        <div class="chart-box" id="box-status"></div>
-      </article>
-      <article class="panel chart-card">
-        <h2>Category</h2>
-        <div class="chart-box" id="box-category"></div>
-      </article>
-      <article class="panel chart-card">
-        <h2>Created over time</h2>
-        <div class="chart-box" id="box-trend"></div>
-        <p class="caption">Days use your local timezone. Gaps are filled when the span is 120 days or less.</p>
-      </article>
-    </section>
-
-    <section class="panel" aria-labelledby="arch-title">
-      <div class="panel-head">
-        <h2 id="arch-title">Request path</h2>
-      </div>
-      <div class="arch-grid">
-        <div>
-          <div id="arch-mermaid" class="mermaid-wrap"></div>
-          <div id="arch-fallback" class="flow" hidden>
-            <div class="flow-row">
-              <div class="node"><strong>User / Google Chat</strong><span>message, slash command, card</span></div>
-              <div class="arrow" aria-hidden="true">→</div>
-              <div class="node"><strong>ChatHandlers</strong><span>route the event</span></div>
-              <div class="arrow" aria-hidden="true">→</div>
-              <div class="node"><strong>TicketService</strong><span>domain logic</span></div>
-              <div class="arrow" aria-hidden="true">→</div>
-              <div class="node"><strong>Sheets DB</strong><span>Tickets sheet</span></div>
-            </div>
-            <p class="branch">TicketService ↔ GeminiService — classify, summarize, suggest a fix</p>
-          </div>
-        </div>
-        <p class="sub">Chat traffic goes User / Google Chat → ChatHandlers → TicketService → Sheets DB, and TicketService talks to GeminiService in both directions. This dashboard reads Sheets DB on its own and does not render Chat cards.</p>
-      </div>
-    </section>
-
-    <section class="panel" aria-labelledby="queue-title">
-      <div class="table-head">
-        <h2 id="queue-title">Tickets</h2>
-        <p class="sub" id="result-count" role="status">—</p>
-      </div>
-      <p id="table-empty" class="empty-table" hidden></p>
-      <div class="table-scroll">
-        <table id="ticket-table">
-          <caption class="visually-hidden">Service desk tickets</caption>
-          <thead>
-            <tr id="ticket-head"></tr>
-          </thead>
-          <tbody id="ticket-body"></tbody>
-        </table>
-      </div>
-    </section>
+  <div class="banner" id="status-banner" role="status" hidden>
+    <p id="status-banner-text"></p>
   </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js"></script>
+  <main id="main" class="wrap" tabindex="-1">
+    <section id="view-home" class="view" hidden>
+      <div class="page-head">
+        <div>
+          <h1>Home</h1>
+          <p class="lede">Queue health, SLA risk, and the latest activity across the service desk.</p>
+        </div>
+        <p class="meta">Snapshot <time id="generated-at">—</time></p>
+      </div>
+      <div id="home-skeleton" class="skeleton-grid" aria-hidden="true">
+        <div class="sk-kpis">
+          <div class="sk sk-kpi"></div><div class="sk sk-kpi"></div><div class="sk sk-kpi"></div>
+          <div class="sk sk-kpi"></div><div class="sk sk-kpi"></div><div class="sk sk-kpi"></div>
+        </div>
+        <div class="sk-charts">
+          <div class="sk sk-card"></div><div class="sk sk-card"></div>
+        </div>
+      </div>
+      <div id="home-body" hidden>
+        <div id="home-empty" class="card empty" hidden>
+          <h2 id="home-empty-title">No tickets yet</h2>
+          <p id="home-empty-copy">When someone files a ticket in Chat or here, it shows up on this overview.</p>
+          <div class="quick" style="justify-content:center">
+            <button type="button" class="btn btn-primary" id="empty-register">Register a ticket</button>
+            <button type="button" class="btn" id="empty-retry" hidden>Try again</button>
+          </div>
+        </div>
+        <div id="home-data" hidden>
+          <div id="kpi-row" class="kpi-grid"></div>
+          <div class="quick">
+            <button type="button" class="btn btn-primary" id="qa-register">Register a ticket</button>
+            <button type="button" class="btn btn-tonal" id="qa-overdue">Review overdue</button>
+            <button type="button" class="btn" id="qa-queue">Open queue</button>
+          </div>
+          <div class="chart-grid">
+            <article class="card">
+              <h2>Priority</h2>
+              <div class="chart-box">
+                <canvas id="chart-priority" aria-label="Open and historical tickets by priority"></canvas>
+                <p id="chart-priority-empty" class="empty-inline" hidden>No tickets to chart yet.</p>
+              </div>
+              <p id="chart-priority-summary" class="chart-summary"></p>
+            </article>
+            <article class="card">
+              <h2>Status</h2>
+              <div class="chart-box">
+                <canvas id="chart-status" aria-label="Tickets by status"></canvas>
+                <p id="chart-status-empty" class="empty-inline" hidden>No tickets to chart yet.</p>
+              </div>
+              <p id="chart-status-summary" class="chart-summary"></p>
+            </article>
+            <article class="card">
+              <h2>Category</h2>
+              <div class="chart-box">
+                <canvas id="chart-category" aria-label="Tickets by category"></canvas>
+                <p id="chart-category-empty" class="empty-inline" hidden>No tickets to chart yet.</p>
+              </div>
+              <p id="chart-category-summary" class="chart-summary"></p>
+            </article>
+            <article class="card">
+              <h2>Opened, last 14 days</h2>
+              <div class="chart-box">
+                <canvas id="chart-trend" aria-label="Tickets opened per day for the last 14 days"></canvas>
+                <p id="chart-trend-empty" class="empty-inline" hidden>No tickets to chart yet.</p>
+              </div>
+              <p id="chart-trend-summary" class="chart-summary"></p>
+            </article>
+          </div>
+          <div class="split">
+            <section class="card" aria-labelledby="activity-heading">
+              <h2 id="activity-heading">Recent activity</h2>
+              <ol id="activity-list" class="activity"></ol>
+              <p id="activity-empty" class="lede" hidden>No recent updates.</p>
+            </section>
+            <section class="card arch" aria-labelledby="arch-heading">
+              <h2 id="arch-heading">How requests are handled</h2>
+              <div id="arch-mermaid" class="mermaid-wrap" hidden></div>
+              <ol id="arch-fallback">
+                <li>People file tickets in Google Chat or on Register.</li>
+                <li>Gemini classifies priority, category, and a one-line summary.</li>
+                <li>The queue, assignment, and audit history live in Google Sheets.</li>
+              </ol>
+            </section>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-register" class="view" hidden>
+      <div class="page-head">
+        <div>
+          <h1>Register a ticket</h1>
+          <p class="lede">Describe the issue. Gemini sets priority and category unless you override them.</p>
+        </div>
+      </div>
+      <div class="card form-card" id="register-card">
+        <form id="register-form" novalidate>
+          <div class="field" id="field-title">
+            <label for="ticket-title">Title <span class="req" aria-hidden="true">*</span></label>
+            <input id="ticket-title" name="title" type="text" maxlength="180" required aria-required="true" autocomplete="off" aria-describedby="title-hint title-error">
+            <p class="hint" id="title-hint">Short summary a teammate can scan in the queue. At least 3 characters.</p>
+            <p class="field-error" id="title-error" hidden></p>
+          </div>
+          <div class="field" id="field-description">
+            <label for="ticket-description">Description <span class="req" aria-hidden="true">*</span></label>
+            <textarea id="ticket-description" name="description" maxlength="8000" required aria-required="true" aria-describedby="description-hint description-error"></textarea>
+            <p class="hint" id="description-hint">What broke, who is affected, and what you already tried. At least 8 characters.</p>
+            <p class="field-error" id="description-error" hidden></p>
+          </div>
+          <div class="field" id="field-requester">
+            <label for="requester-email">Requester email</label>
+            <input id="requester-email" name="requesterEmail" type="email" maxlength="254" autocomplete="email" placeholder="name@company.com" aria-describedby="requester-hint requester-error">
+            <p class="hint" id="requester-hint">Optional. Leave blank to file as the signed-in account.</p>
+            <p class="field-error" id="requester-error" hidden></p>
+          </div>
+          <div class="field" id="field-category">
+            <label for="ticket-category">Category override</label>
+            <select id="ticket-category" name="category" aria-describedby="category-hint category-error">
+              <option value="">Let Gemini classify</option>
+              <option>Hardware</option>
+              <option>Software</option>
+              <option>Network</option>
+              <option>Access</option>
+              <option>Other</option>
+            </select>
+            <p class="hint" id="category-hint">Optional. Choosing one replaces Gemini’s category.</p>
+            <p class="field-error" id="category-error" hidden></p>
+          </div>
+          <div class="field" id="field-priority">
+            <label for="ticket-priority">Priority hint</label>
+            <select id="ticket-priority" name="priority" aria-describedby="priority-hint priority-error">
+              <option value="">Let Gemini set priority</option>
+              <option value="P1">P1 · Critical</option>
+              <option value="P2">P2 · High</option>
+              <option value="P3">P3 · Normal</option>
+              <option value="P4">P4 · Low</option>
+            </select>
+            <p class="hint" id="priority-hint">Optional. Choosing one overrides Gemini and recalculates the SLA.</p>
+            <p class="field-error" id="priority-error" hidden></p>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary" id="register-submit">File ticket</button>
+            <button type="reset" class="btn btn-quiet" id="register-reset">Clear</button>
+          </div>
+        </form>
+        <div id="register-success" hidden></div>
+      </div>
+    </section>
+
+    <section id="view-monitor" class="view" hidden>
+      <div class="page-head">
+        <div>
+          <h1>Queue</h1>
+          <p class="lede">Filter, sort, and open any ticket. Overdue rows are marked on the left.</p>
+        </div>
+      </div>
+      <form id="queue-filters" class="filters" role="search" aria-label="Filter the queue">
+        <div class="field" style="margin:0">
+          <label for="q">Search</label>
+          <input id="q" type="search" placeholder="ID, title, person, summary" autocomplete="off">
+        </div>
+        <div class="field" style="margin:0">
+          <label for="f-status">Status</label>
+          <select id="f-status">
+            <option value="">Any status</option>
+            <option value="OPEN">Open</option>
+            <option value="IN_PROGRESS">In progress</option>
+            <option value="RESOLVED">Resolved</option>
+            <option value="CLOSED">Closed</option>
+          </select>
+        </div>
+        <div class="field" style="margin:0">
+          <label for="f-priority">Priority</label>
+          <select id="f-priority">
+            <option value="">Any priority</option>
+            <option value="P1">P1 · Critical</option>
+            <option value="P2">P2 · High</option>
+            <option value="P3">P3 · Normal</option>
+            <option value="P4">P4 · Low</option>
+          </select>
+        </div>
+        <div class="field" style="margin:0">
+          <label for="f-category">Category</label>
+          <select id="f-category">
+            <option value="">Any category</option>
+            <option>Hardware</option>
+            <option>Software</option>
+            <option>Network</option>
+            <option>Access</option>
+            <option>Other</option>
+          </select>
+        </div>
+        <div class="field" style="margin:0">
+          <label for="f-assignee">Assignee</label>
+          <select id="f-assignee">
+            <option value="">Any assignee</option>
+            <option value="__none__">Unassigned</option>
+          </select>
+        </div>
+      </form>
+      <div class="filter-row">
+        <div class="field" style="margin:0">
+          <label for="f-from">Created from</label>
+          <input id="f-from" type="date">
+        </div>
+        <div class="field" style="margin:0">
+          <label for="f-to">Created to</label>
+          <input id="f-to" type="date">
+        </div>
+        <label class="check" for="f-overdue">
+          <input id="f-overdue" type="checkbox">
+          Overdue only
+        </label>
+        <button type="button" class="btn btn-quiet" id="clear-filters">Clear filters</button>
+        <span class="hint" id="search-hint">Press / to focus search</span>
+      </div>
+      <div class="queue-meta">
+        <p id="queue-count" role="status">Loading the queue…</p>
+        <label class="hint" for="page-size">Rows
+          <select id="page-size">
+            <option value="25" selected>25</option>
+            <option value="50">50</option>
+            <option value="100">100</option>
+          </select>
+        </label>
+      </div>
+      <div class="table-scroll">
+        <table id="queue-table">
+          <caption class="sr-only">Service desk queue</caption>
+          <thead>
+            <tr>
+              <th scope="col" aria-sort="none"><button type="button" data-sort="ID">ID</button></th>
+              <th scope="col" aria-sort="none"><button type="button" data-sort="Title">Title</button></th>
+              <th scope="col" aria-sort="none"><button type="button" data-sort="Status">Status</button></th>
+              <th scope="col" aria-sort="none"><button type="button" data-sort="Priority">Priority</button></th>
+              <th scope="col" aria-sort="none"><button type="button" data-sort="Category">Category</button></th>
+              <th scope="col" aria-sort="none"><button type="button" data-sort="Requester">Requester</button></th>
+              <th scope="col" aria-sort="none"><button type="button" data-sort="Assignee">Assignee</button></th>
+              <th scope="col" aria-sort="descending"><button type="button" data-sort="Updated">Updated</button></th>
+              <th scope="col" aria-sort="none"><button type="button" data-sort="SLA_Due">SLA</button></th>
+            </tr>
+          </thead>
+          <tbody id="queue-body"></tbody>
+        </table>
+      </div>
+      <nav id="queue-pager" class="pager" aria-label="Queue pages" hidden></nav>
+    </section>
+
+    <section id="view-detail" class="view" hidden>
+      <div id="detail-root"></div>
+    </section>
+    <p class="page-foot">Gemini classifies new tickets. Google Sheets is the system of record. Chat cards stay in the Workspace bot.</p>
+  </main>
+  <div id="toasts" class="toast-region" aria-live="polite" aria-relevant="additions"></div>
+  <script id="gsd-boot" type="application/json"><?!= JSON.stringify({ page: initialPage, ticketId: initialTicketId }) ?></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js" defer></script>
   <script>
-    (function () {
-      var COLUMNS = [
-        { key: 'ID', label: 'ID' },
-        { key: 'Priority', label: 'Priority' },
-        { key: 'Status', label: 'Status' },
-        { key: 'Category', label: 'Category' },
-        { key: 'Title', label: 'Title' },
-        { key: 'Requester', label: 'Requester' },
-        { key: 'Assignee', label: 'Assignee' },
-        { key: 'Created', label: 'Created' },
-        { key: 'SLA_Due', label: 'SLA due' }
-      ];
-      var ARCH = [
-        'flowchart LR',
-        '  User["User / Google Chat"] --> ChatHandlers',
-        '  ChatHandlers --> TicketService',
-        '  TicketService --> SheetsDB["Sheets DB"]',
-        '  TicketService <--> GeminiService'
-      ].join('\n');
-      var COLOR = {
-        P1: '#b42318', P2: '#b54708', P3: '#0f6e56', P4: '#5c6b73',
-        OPEN: '#1d4e89', IN_PROGRESS: '#b54708', RESOLVED: '#0f6e56', CLOSED: '#667085',
-        Hardware: '#9a3412', Software: '#1d4e89', Network: '#0f6e56', Access: '#6d28d9', Other: '#667085'
-      };
-      var data = { tickets: [], config: {}, generatedAt: '' };
-      var charts = {};
-      var sortKey = 'Created';
-      var sortDir = 'desc';
-      var searchTimer = null;
-
-      function init() {
-        syncThemeButton();
-        buildHeader();
-        document.getElementById('refresh').addEventListener('click', refresh);
-        document.getElementById('theme-toggle').addEventListener('click', function () {
-          setTheme(currentTheme() === 'dark' ? 'light' : 'dark');
-        });
-        document.getElementById('clear-filters').addEventListener('click', clearFilters);
-        document.getElementById('filters').addEventListener('change', renderAll);
-        document.getElementById('search').addEventListener('input', function () {
-          clearTimeout(searchTimer);
-          searchTimer = setTimeout(renderAll, 120);
-        });
-        document.getElementById('ticket-head').addEventListener('click', onSortClick);
-        window.addEventListener('hashchange', highlightHash);
-        renderMermaid();
-        refresh();
-      }
-
-      function currentTheme() {
-        return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
-      }
-
-      function syncThemeButton() {
-        var next = currentTheme() === 'dark' ? 'light' : 'dark';
-        var btn = document.getElementById('theme-toggle');
-        btn.textContent = 'Switch to ' + next;
-        btn.setAttribute('aria-label', 'Switch to ' + next + ' theme');
-      }
-
-      function setTheme(theme) {
-        document.documentElement.setAttribute('data-theme', theme);
-        try { localStorage.setItem('gsd-theme', theme); } catch (e) {}
-        syncThemeButton();
-        renderAll();
-        renderMermaid();
-      }
-
-      function showError(msg) {
-        var el = document.getElementById('error-banner');
-        if (!msg) {
-          el.hidden = true;
-          el.textContent = '';
-          return;
-        }
-        el.hidden = false;
-        el.textContent = msg;
-      }
-
-      function applyBootstrap(payload) {
-        data = payload || {};
-        if (!data.tickets) data.tickets = [];
-        if (!data.config) data.config = {};
-        showError(data.error || '');
-        document.getElementById('generated-at').textContent = data.generatedAt ? formatWhen(data.generatedAt) : '—';
-        document.getElementById('generated-at').setAttribute('datetime', data.generatedAt || '');
-        rebuildFilters();
-        renderAll();
-      }
-
-      function refresh() {
-        var btn = document.getElementById('refresh');
-        btn.disabled = true;
-        btn.classList.add('is-busy');
-        function finish() {
-          btn.disabled = false;
-          btn.classList.remove('is-busy');
-        }
-        if (window.google && google.script && google.script.run) {
-          google.script.run
-            .withSuccessHandler(function (payload) {
-              applyBootstrap(payload);
-              finish();
-            })
-            .withFailureHandler(function (err) {
-              applyBootstrap({
-                tickets: [],
-                generatedAt: '',
-                config: {},
-                error: err && err.message ? err.message : String(err)
-              });
-              finish();
-            })
-            .getDashboardData();
-        } else {
-          applyBootstrap({ tickets: [], generatedAt: '', config: {} });
-          finish();
-        }
-      }
-
-      function readGroup(name) {
-        var nodes = document.querySelectorAll('input[data-filter="' + name + '"]');
-        if (!nodes.length) return null;
-        var map = {};
-        nodes.forEach(function (n) { map[n.value] = n.checked; });
-        return map;
-      }
-
-      function optionList(field, configKey) {
-        var base = (data.config && data.config[configKey]) || [];
-        var seen = {};
-        var values = [];
-        base.forEach(function (v) {
-          if (!seen[v]) { seen[v] = true; values.push(v); }
-        });
-        var blank = false;
-        data.tickets.forEach(function (t) {
-          var v = t[field];
-          if (!v) { blank = true; return; }
-          if (!seen[v]) { seen[v] = true; values.push(v); }
-        });
-        return { values: values, blank: blank };
-      }
-
-      function fillChecks(containerId, name, spec, previous) {
-        var root = document.getElementById(containerId);
-        var legend = root.querySelector('legend');
-        root.textContent = '';
-        root.appendChild(legend);
-        function add(value, label) {
-          var wrap = document.createElement('label');
-          wrap.className = 'choice';
-          var input = document.createElement('input');
-          input.type = 'checkbox';
-          input.setAttribute('data-filter', name);
-          input.value = value;
-          if (!previous || !Object.prototype.hasOwnProperty.call(previous, value) || previous[value]) {
-            input.checked = true;
-          }
-          wrap.appendChild(input);
-          wrap.appendChild(document.createTextNode(label));
-          root.appendChild(wrap);
-        }
-        spec.values.forEach(function (v) { add(v, v); });
-        if (spec.blank) add('__blank__', '(blank)');
-      }
-
-      function rebuildFilters() {
-        var prevPriority = readGroup('priority');
-        var prevStatus = readGroup('status');
-        var prevCategory = readGroup('category');
-        var assigneeValue = document.getElementById('assignee').value || '';
-        fillChecks('filter-priority', 'priority', optionList('Priority', 'priorities'), prevPriority);
-        fillChecks('filter-status', 'status', optionList('Status', 'statuses'), prevStatus);
-        fillChecks('filter-category', 'category', optionList('Category', 'categories'), prevCategory);
-
-        var select = document.getElementById('assignee');
-        var names = {};
-        var list = [];
-        data.tickets.forEach(function (t) {
-          if (!t.Assignee || names[t.Assignee]) return;
-          names[t.Assignee] = true;
-          list.push(t.Assignee);
-        });
-        list.sort(function (a, b) { return a.localeCompare(b); });
-        select.textContent = '';
-        [['', 'All assignees'], ['__none__', 'Unassigned']].concat(list.map(function (n) { return [n, n]; }))
-          .forEach(function (pair) {
-            var opt = document.createElement('option');
-            opt.value = pair[0];
-            opt.textContent = pair[1];
-            select.appendChild(opt);
-          });
-        var keep = assigneeValue === '__none__' || assigneeValue === '' || names[assigneeValue];
-        select.value = keep ? assigneeValue : '';
-      }
-
-      function clearFilters() {
-        document.querySelectorAll('#filters input[type="checkbox"]').forEach(function (n) { n.checked = true; });
-        document.getElementById('assignee').value = '';
-        document.getElementById('created-from').value = '';
-        document.getElementById('created-to').value = '';
-        document.getElementById('search').value = '';
-        renderAll();
-      }
-
-      function allows(map, value) {
-        if (!map) return true;
-        var key = value ? String(value) : '__blank__';
-        return !!map[key];
-      }
-
-      function filteredTickets() {
-        var priority = readGroup('priority');
-        var status = readGroup('status');
-        var category = readGroup('category');
-        var assignee = document.getElementById('assignee').value;
-        var from = document.getElementById('created-from').value;
-        var to = document.getElementById('created-to').value;
-        var q = document.getElementById('search').value.trim().toLowerCase();
-        return data.tickets.filter(function (t) {
-          if (!allows(priority, t.Priority)) return false;
-          if (!allows(status, t.Status)) return false;
-          if (!allows(category, t.Category)) return false;
-          if (assignee === '__none__' && t.Assignee) return false;
-          if (assignee && assignee !== '__none__' && t.Assignee !== assignee) return false;
-          if (from || to) {
-            var day = localDay(t.Created);
-            if (!day) return false;
-            if (from && day < from) return false;
-            if (to && day > to) return false;
-          }
-          if (q) {
-            var hay = [t.ID, t.Title, t.Description, t.Requester].join('\n').toLowerCase();
-            if (hay.indexOf(q) === -1) return false;
-          }
-          return true;
-        });
-      }
-
-      function isActive(t) {
-        var list = (data.config && data.config.activeStatuses) || ['OPEN', 'IN_PROGRESS'];
-        return list.indexOf(t.Status) !== -1;
-      }
-
-      function renderAll() {
-        var rows = filteredTickets();
-        renderKpis(rows);
-        renderCharts(rows);
-        renderTable(rows);
-        highlightHash();
-      }
-
-      function renderKpis(rows) {
-        var days = (data.config && data.config.resolvedWindowDays) || 7;
-        var open = 0, p1 = 0, overdue = 0, unassigned = 0, resolved = 0;
-        rows.forEach(function (t) {
-          if (isActive(t)) {
-            open++;
-            if (t.Priority === 'P1') p1++;
-            if (t.slaOverdue) overdue++;
-            if (!t.Assignee) unassigned++;
-          }
-          if (t.resolvedRecent) resolved++;
-        });
-        document.getElementById('kpi-open').textContent = String(open);
-        document.getElementById('kpi-p1').textContent = String(p1);
-        document.getElementById('kpi-overdue').textContent = String(overdue);
-        document.getElementById('kpi-unassigned').textContent = String(unassigned);
-        document.getElementById('kpi-resolved').textContent = String(resolved);
-        document.getElementById('kpi-resolved-label').textContent = 'Resolved (' + days + 'd)';
-        document.getElementById('kpi-resolved-hint').textContent =
-          'RESOLVED or CLOSED, updated in ' + days + ' days';
-      }
-
-      function cssVar(name) {
-        return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-      }
-
-      function destroyCharts() {
-        Object.keys(charts).forEach(function (key) {
-          if (charts[key]) charts[key].destroy();
-          charts[key] = null;
-        });
-      }
-
-      function emptyChart(boxId, message) {
-        var box = document.getElementById(boxId);
-        box.textContent = '';
-        var p = document.createElement('p');
-        p.className = 'empty-chart';
-        p.textContent = message;
-        box.appendChild(p);
-      }
-
-      function mountCanvas(boxId) {
-        var box = document.getElementById(boxId);
-        box.textContent = '';
-        var canvas = document.createElement('canvas');
-        canvas.setAttribute('role', 'img');
-        box.appendChild(canvas);
-        return canvas;
-      }
-
-      function countBy(rows, field, order) {
-        var counts = {};
-        rows.forEach(function (t) {
-          var key = t[field] || '(blank)';
-          counts[key] = (counts[key] || 0) + 1;
-        });
-        var labels = (order || []).slice();
-        Object.keys(counts).forEach(function (key) {
-          if (labels.indexOf(key) === -1) labels.push(key);
-        });
-        labels = labels.filter(function (label) { return counts[label]; });
-        return {
-          labels: labels,
-          values: labels.map(function (label) { return counts[label]; }),
-          colors: labels.map(function (label) { return COLOR[label] || '#667085'; })
-        };
-      }
-
-      function baseOptions() {
-        return {
-          responsive: true,
-          maintainAspectRatio: false,
-          animation: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? false : { duration: 180 },
-          plugins: {
-            legend: { labels: { color: cssVar('--muted'), boxWidth: 12, font: { family: cssVar('--sans') } } }
-          }
-        };
-      }
-
-      function renderCharts(rows) {
-        destroyCharts();
-        if (typeof Chart === 'undefined') {
-          ['box-priority', 'box-status', 'box-category', 'box-trend'].forEach(function (id) {
-            emptyChart(id, 'Chart.js did not load. Filters and the table still work.');
-          });
-          return;
-        }
-        Chart.defaults.color = cssVar('--muted');
-        Chart.defaults.borderColor = cssVar('--line');
-        Chart.defaults.font.family = cssVar('--sans');
-
-        var priority = countBy(rows, 'Priority', data.config.priorities);
-        if (!priority.labels.length) emptyChart('box-priority', 'No tickets in this view.');
-        else {
-          var canvas = mountCanvas('box-priority');
-          canvas.setAttribute('aria-label', 'Tickets by priority');
-          charts.priority = new Chart(canvas, {
-            type: 'doughnut',
-            data: { labels: priority.labels, datasets: [{ data: priority.values, backgroundColor: priority.colors }] },
-            options: Object.assign(baseOptions(), { cutout: '62%' })
-          });
-        }
-
-        var status = countBy(rows, 'Status', data.config.statuses);
-        if (!status.labels.length) emptyChart('box-status', 'No tickets in this view.');
-        else charts.status = barChart('box-status', 'Tickets by status', status);
-
-        var category = countBy(rows, 'Category', data.config.categories);
-        if (!category.labels.length) emptyChart('box-category', 'No tickets in this view.');
-        else charts.category = barChart('box-category', 'Tickets by category', category);
-
-        var trend = trendSeries(rows);
-        if (!trend.labels.length) emptyChart('box-trend', 'No created dates in this view.');
-        else {
-          var line = mountCanvas('box-trend');
-          line.setAttribute('aria-label', 'Tickets created per day');
-          var opts = baseOptions();
-          opts.plugins.legend.display = false;
-          opts.scales = {
-            x: { ticks: { maxRotation: 0, autoSkip: true, callback: function (value) {
-              var label = this.getLabelForValue(value);
-              return label && label.length >= 10 ? label.slice(5) : label;
-            } } },
-            y: { beginAtZero: true, ticks: { precision: 0 } }
-          };
-          charts.trend = new Chart(line, {
-            type: 'line',
-            data: { labels: trend.labels, datasets: [{
-              label: 'Created',
-              data: trend.values,
-              borderColor: cssVar('--accent'),
-              backgroundColor: cssVar('--accent'),
-              tension: 0.25,
-              pointRadius: 3,
-              fill: false
-            }] },
-            options: opts
-          });
-        }
-      }
-
-      function barChart(boxId, label, series) {
-        var canvas = mountCanvas(boxId);
-        canvas.setAttribute('aria-label', label);
-        var opts = baseOptions();
-        opts.plugins.legend.display = false;
-        opts.scales = {
-          x: { ticks: { color: cssVar('--muted') } },
-          y: { beginAtZero: true, ticks: { precision: 0, color: cssVar('--muted') } }
-        };
-        return new Chart(canvas, {
-          type: 'bar',
-          data: { labels: series.labels, datasets: [{ label: label, data: series.values, backgroundColor: series.colors }] },
-          options: opts
-        });
-      }
-
-      function trendSeries(rows) {
-        var counts = {};
-        rows.forEach(function (t) {
-          var day = localDay(t.Created);
-          if (!day) return;
-          counts[day] = (counts[day] || 0) + 1;
-        });
-        var keys = Object.keys(counts).sort();
-        if (!keys.length) return { labels: [], values: [] };
-        var start = keys[0];
-        var end = keys[keys.length - 1];
-        var span = Math.round((Date.parse(end + 'T00:00:00') - Date.parse(start + 'T00:00:00')) / 86400000);
-        var labels = [];
-        if (span <= 120) {
-          var cursor = start;
-          while (cursor <= end) {
-            labels.push(cursor);
-            cursor = addDays(cursor, 1);
-          }
-        } else {
-          labels = keys;
-        }
-        return { labels: labels, values: labels.map(function (d) { return counts[d] || 0; }) };
-      }
-
-      function buildHeader() {
-        var row = document.getElementById('ticket-head');
-        row.textContent = '';
-        COLUMNS.forEach(function (col) {
-          var th = document.createElement('th');
-          th.setAttribute('scope', 'col');
-          th.setAttribute('aria-sort', 'none');
-          var btn = document.createElement('button');
-          btn.type = 'button';
-          btn.setAttribute('data-sort', col.key);
-          btn.textContent = col.label;
-          th.appendChild(btn);
-          row.appendChild(th);
-        });
-        applySortState();
-      }
-
-      function applySortState() {
-        document.querySelectorAll('#ticket-head th').forEach(function (th) {
-          var key = th.querySelector('button').getAttribute('data-sort');
-          th.setAttribute('aria-sort', key === sortKey ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none');
-        });
-      }
-
-      function onSortClick(event) {
-        var btn = event.target.closest('button[data-sort]');
-        if (!btn) return;
-        var key = btn.getAttribute('data-sort');
-        if (key === sortKey) sortDir = sortDir === 'asc' ? 'desc' : 'asc';
-        else {
-          sortKey = key;
-          sortDir = key === 'Created' ? 'desc' : 'asc';
-        }
-        applySortState();
-        renderTable(filteredTickets());
-      }
-
-      function rank(list, value) {
-        var i = (list || []).indexOf(value);
-        return i === -1 ? 999 : i;
-      }
-
-      function compareTickets(a, b) {
-        var dir = sortDir === 'asc' ? 1 : -1;
-        if (sortKey === 'Priority') {
-          return (rank(data.config.priorities, a.Priority) - rank(data.config.priorities, b.Priority)) * dir;
-        }
-        if (sortKey === 'Status') {
-          return (rank(data.config.statuses, a.Status) - rank(data.config.statuses, b.Status)) * dir;
-        }
-        if (sortKey === 'Created' || sortKey === 'SLA_Due') {
-          var at = Date.parse(a[sortKey]);
-          var bt = Date.parse(b[sortKey]);
-          if (isNaN(at) && isNaN(bt)) return 0;
-          if (isNaN(at)) return 1;
-          if (isNaN(bt)) return -1;
-          return (at - bt) * dir;
-        }
-        return String(a[sortKey] || '').localeCompare(String(b[sortKey] || ''), undefined, { sensitivity: 'base' }) * dir;
-      }
-
-      function renderTable(rows) {
-        var body = document.getElementById('ticket-body');
-        var table = document.getElementById('ticket-table');
-        var empty = document.getElementById('table-empty');
-        var count = document.getElementById('result-count');
-        count.textContent = 'Showing ' + rows.length + ' of ' + data.tickets.length;
-        body.textContent = '';
-        if (!rows.length) {
-          table.hidden = true;
-          empty.hidden = false;
-          empty.textContent = data.tickets.length
-            ? 'No tickets match these filters.'
-            : 'No tickets in the sheet yet.';
-          return;
-        }
-        table.hidden = false;
-        empty.hidden = true;
-        rows.slice().sort(compareTickets).forEach(function (t) {
-          var tr = document.createElement('tr');
-          tr.id = 'ticket-' + String(t.ID).replace(/[^A-Za-z0-9_-]/g, '_');
-          tr.setAttribute('data-ticket-id', t.ID);
-          if (t.slaOverdue) tr.classList.add('overdue');
-
-          tr.appendChild(cellId(t));
-          tr.appendChild(cellBadge(t.Priority, 'badge badge-' + (t.Priority || 'P4')));
-          tr.appendChild(cellStatus(t.Status));
-          tr.appendChild(textCell(t.Category || '—'));
-          tr.appendChild(cellTitle(t));
-          tr.appendChild(textCell(t.Requester || '—'));
-          tr.appendChild(cellAssignee(t.Assignee));
-          tr.appendChild(textCell(formatWhen(t.Created)));
-          tr.appendChild(cellSla(t));
-          body.appendChild(tr);
-        });
-      }
-
-      function textCell(text) {
-        var td = document.createElement('td');
-        td.textContent = text;
-        return td;
-      }
-
-      function cellId(t) {
-        var td = document.createElement('td');
-        var a = document.createElement('a');
-        a.className = 'id-link';
-        a.href = '#ticket-' + String(t.ID).replace(/[^A-Za-z0-9_-]/g, '_');
-        a.textContent = t.ID;
-        a.title = 'Link to ' + t.ID;
-        td.appendChild(a);
-        return td;
-      }
-
-      function cellBadge(text, className) {
-        var td = document.createElement('td');
-        if (!text) {
-          td.textContent = '—';
-          return td;
-        }
-        var span = document.createElement('span');
-        span.className = className;
-        span.textContent = text;
-        td.appendChild(span);
-        return td;
-      }
-
-      function cellStatus(status) {
-        var td = document.createElement('td');
-        if (!status) {
-          td.textContent = '—';
-          return td;
-        }
-        var span = document.createElement('span');
-        span.className = 'status';
-        span.textContent = status;
-        td.appendChild(span);
-        return td;
-      }
-
-      function cellTitle(t) {
-        var td = document.createElement('td');
-        var main = document.createElement('div');
-        main.className = 'title-main';
-        main.textContent = t.Title || '—';
-        td.appendChild(main);
-        if (t.GeminiSummary || t.Description) {
-          var sub = document.createElement('div');
-          sub.className = 'title-sub';
-          sub.textContent = t.GeminiSummary || t.Description;
-          td.appendChild(sub);
-        }
-        var tip = [];
-        if (t.Description) tip.push(t.Description);
-        if (t.GeminiSummary) tip.push('Gemini: ' + t.GeminiSummary);
-        if (tip.length) td.title = tip.join('\n\n');
-        return td;
-      }
-
-      function cellAssignee(assignee) {
-        var td = document.createElement('td');
-        if (!assignee) {
-          var span = document.createElement('span');
-          span.className = 'muted';
-          span.textContent = 'Unassigned';
-          td.appendChild(span);
-          return td;
-        }
-        td.textContent = assignee;
-        return td;
-      }
-
-      function cellSla(t) {
-        var td = document.createElement('td');
-        td.textContent = formatWhen(t.SLA_Due);
-        if (t.slaOverdue) {
-          var pill = document.createElement('span');
-          pill.className = 'overdue-pill';
-          pill.textContent = 'Overdue';
-          td.appendChild(pill);
-        }
-        return td;
-      }
-
-      function highlightHash() {
-        var raw = location.hash.replace(/^#/, '');
-        try { raw = decodeURIComponent(raw); } catch (e) {}
-        document.querySelectorAll('#ticket-body tr').forEach(function (tr) {
-          tr.classList.toggle('linked', !!raw && tr.id === raw);
-        });
-        var hit = raw ? document.getElementById(raw) : null;
-        if (hit && hit.scrollIntoView) hit.scrollIntoView({ block: 'center' });
-      }
-
-      function renderMermaid() {
-        var target = document.getElementById('arch-mermaid');
-        var fallback = document.getElementById('arch-fallback');
-        if (typeof mermaid === 'undefined') {
-          target.hidden = true;
-          fallback.hidden = false;
-          return;
-        }
-        try {
-          mermaid.initialize({
-            startOnLoad: false,
-            securityLevel: 'strict',
-            theme: currentTheme() === 'dark' ? 'dark' : 'neutral',
-            flowchart: { curve: 'basis' }
-          });
-          var renderId = 'archDiagram' + Date.now();
-          mermaid.render(renderId, ARCH).then(function (result) {
-            target.hidden = false;
-            target.innerHTML = result.svg;
-            fallback.hidden = true;
-          }).catch(function () {
-            target.hidden = true;
-            fallback.hidden = false;
-          });
-        } catch (e) {
-          target.hidden = true;
-          fallback.hidden = false;
-        }
-      }
-
-      function formatWhen(iso) {
-        var t = Date.parse(iso);
-        if (isNaN(t)) return iso ? String(iso) : '—';
-        return new Date(t).toLocaleString(undefined, {
-          year: 'numeric', month: 'short', day: 'numeric',
-          hour: 'numeric', minute: '2-digit'
-        });
-      }
-
-      function localDay(iso) {
-        var t = Date.parse(iso);
-        if (isNaN(t)) return '';
-        var d = new Date(t);
-        return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
-      }
-
-      function addDays(isoDay, n) {
-        var d = new Date(isoDay + 'T00:00:00');
-        d.setDate(d.getDate() + n);
-        return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
-      }
-
-      function pad(n) { return (n < 10 ? '0' : '') + n; }
-
-      document.addEventListener('DOMContentLoaded', init);
-    })();
+<?!= include('src/ConsoleClient') ?>
   </script>
 </body>
 </html>

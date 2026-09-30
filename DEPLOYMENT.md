@@ -117,19 +117,40 @@ change `onMessage` / `onCardClick`.
 
 ---
 
-## 5b. Ops dashboard (web app)
+## 5b. Ops console (web app)
 
-`src/DashboardApi.gs` serves `src/Dashboard.html` with
-`HtmlService.createHtmlOutputFromFile('src/Dashboard')`. The server file is not
+`doGet` in `src/DashboardApi.gs` evaluates `src/Dashboard.html` with
+`HtmlService.createTemplateFromFile('src/Dashboard')`. The template includes
+`src/ConsoleStyles.html` and `src/ConsoleClient.html`. The server file is not
 named `Dashboard.gs`: clasp drops extensions, so that name and `Dashboard.html`
-would both upload as the Apps Script file `src/Dashboard`. The page then calls
-`getDashboardData()`, which reads the live **Tickets** sheet through Script
-Property `DB_SPREADSHEET_ID` (`getRequiredProp` / `getDb()`). Do not paste the
-spreadsheet id into code. The current database id, for operators only, is
-`1XCAsx6U1eqqcPg7u_mggz5obZce6VbAP2qbpQTv2Um8`.
+would both upload as the Apps Script file `src/Dashboard`.
+
+The console is four pages in a Google Workspace / Cloud Console theme:
+
+| Page | Query | Hash |
+|---|---|---|
+| Home | `?page=home` | `#dashboard` or `#home` |
+| Register | `?page=register` | `#register` |
+| Queue | `?page=monitor` | `#monitor` |
+| Ticket | `?page=detail&id=INC-000123` | `#ticket/INC-000123` |
+
+Browser calls, all in `DashboardApi.gs` (they delegate to `TicketService.gs` / `AuditLog` rather than reimplementing them):
+
+- `getDashboardData`
+- `createTicketFromForm`
+- `getTicketDetail`
+- `updateTicketStatus`
+- `assignTicketFromForm`
+- `listAuditForTicket`
+- `suggestFixForTicket`
+
+`getDashboardData()` reads the live **Tickets** sheet through Script Property
+`DB_SPREADSHEET_ID` (`getRequiredProp` / `getDb()`). Do not paste the spreadsheet
+id into code, and do not return Script Properties to the browser. The current
+database id, for operators only, is `1XCAsx6U1eqqcPg7u_mggz5obZce6VbAP2qbpQTv2Um8`.
 
 `.claspignore` already re-includes `src/**/*.html` (with the `.gs` and `.js` rules),
-so `npm run push` uploads the dashboard.
+so `npm run push` uploads the shell, styles, and client.
 
 🧑‍💻 In the Apps Script editor:
 
@@ -137,14 +158,16 @@ so `npm run push` uploads the dashboard.
 2. Gear icon → type **Web app**.
 3. **Execute as:** Me.
 4. **Who has access:** Anyone with a Google account, or **Anyone in this domain** for an internal rollout. The manifest default is `ANYONE` / `USER_DEPLOYING`; the deploy dialog can override it.
-5. **Deploy** and approve the spreadsheets consent if prompted.
-6. Copy the web app URL (`https://script.google.com/macros/s/<DEPLOYMENT_ID>/exec`).
+5. **Deploy** and approve the spreadsheets consent if prompted. A new version is required after you push UI or server changes; an old deployment will not see new `google.script.run` functions.
+6. Copy the web app URL (`https://script.google.com/macros/s/<DEPLOYMENT_ID>/exec`). Use that value as `WEBAPP_EXEC_URL` in the README links.
 
 The current deployment is live:
 
 https://script.google.com/macros/s/AKfycbw5YTH44KpXnUQS0vVaJaecC0hhviUT2ZsPRQQ0TnEjF8bdvbn-Z-JT2D5zWubovvuAA/exec
 
-Open that URL, confirm the queue (or the empty state), and use **Refresh** after new Chat tickets land. A new deployment gets a new `/exec` URL; update this section when you replace it. Chart.js and Mermaid load from jsDelivr; if that CDN is blocked, the KPI cards, filters, architecture fallback, and ticket table still render.
+Open Home, file a ticket on Register, filter the Queue, and open a row for Ticket detail. Use **Refresh** after new Chat tickets land. A new deployment gets a new `/exec` URL; update this section and the README links when you replace it. Chart.js and Mermaid load from jsDelivr; if that CDN is blocked, KPI cards, the register form, the queue table, and the architecture fallback still render.
+
+To click through the four pages without a deployment, assemble the template (replace the two `include()` calls and the boot JSON) and open the result on localhost with `?sample=1`. That stub is disabled on `script.google.com` and `googleusercontent.com`.
 
 ---
 
