@@ -1,0 +1,1699 @@
+(function () {
+  var STATUS_LABEL = {
+    OPEN: 'Open',
+    IN_PROGRESS: 'In progress',
+    RESOLVED: 'Resolved',
+    CLOSED: 'Closed'
+  };
+  var PRIORITY_LABEL = {
+    P1: 'P1 · Critical',
+    P2: 'P2 · High',
+    P3: 'P3 · Normal',
+    P4: 'P4 · Low'
+  };
+  var STATUS_RANK = { OPEN: 1, IN_PROGRESS: 2, RESOLVED: 3, CLOSED: 4 };
+  var PRIORITY_RANK = { P1: 1, P2: 2, P3: 3, P4: 4 };
+  var ACTION_LABEL = {
+    CREATE: 'Filed the ticket',
+    ASSIGN: 'Assigned the ticket',
+    STATUS: 'Changed status',
+    OVERRIDE: 'Adjusted classification',
+    SUGGEST: 'Asked Gemini for a fix',
+    ERROR: 'Recorded an error'
+  };
+  var CHART_COLORS = {
+    P1: '#ea4335',
+    P2: '#fa7b17',
+    P3: '#1a73e8',
+    P4: '#5f6368',
+    OPEN: '#1a73e8',
+    IN_PROGRESS: '#fbbc04',
+    RESOLVED: '#34a853',
+    CLOSED: '#5f6368',
+    Hardware: '#1a73e8',
+    Software: '#34a853',
+    Network: '#fbbc04',
+    Access: '#a142f4',
+    Other: '#24c1e0'
+  };
+  var FALLBACK_CONFIG = {
+    statuses: ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'],
+    priorities: ['P1', 'P2', 'P3', 'P4'],
+    categories: ['Hardware', 'Software', 'Network', 'Access', 'Other'],
+    activeStatuses: ['OPEN', 'IN_PROGRESS'],
+    resolvedStatuses: ['RESOLVED', 'CLOSED'],
+    resolvedWindowDays: 7,
+    slaHours: { P1: 4, P2: 8, P3: 24, P4: 72 }
+  };
+
+  var state = {
+    tickets: [],
+    config: FALLBACK_CONFIG,
+    generatedAt: '',
+    loadError: '',
+    loaded: false,
+    loading: true,
+    route: { page: 'home', id: '' },
+    lastTicketId: '',
+    didNav: false,
+    sortKey: 'Updated',
+    sortDir: 'desc',
+    page: 1,
+    preset: null,
+    charts: {},
+    mermaidDone: false,
+    detail: null,
+    audit: [],
+    detailError: '',
+    detailLoading: false,
+    suggestions: {},
+    assigneeDraft: null,
+    assigneeDraftTicket: ''
+  };
+
+  function $(id) { return document.getElementById(id); }
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  function clear(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  function isGoogleHost() {
+    var host = (location.hostname || '').toLowerCase();
+    return host.indexOf('google.com') !== -1 || host.indexOf('googleusercontent.com') !== -1;
+  }
+
+  function normalizePage(raw) {
+    var page = String(raw || '').toLowerCase();
+    if (page === 'dashboard') return 'home';
+    if (page === 'queue') return 'monitor';
+    if (page === 'ticket') return 'detail';
+    if (page === 'home' || page === 'register' || page === 'monitor' || page === 'detail') return page;
+    return '';
+  }
+
+  function normalizeId(raw) {
+    var id = String(raw || '').trim().toUpperCase();
+    return /^INC-\d{1,12}$/.test(id) ? id : '';
+  }
+
+  function readBoot() {
+    var fromTemplate = { page: 'home', ticketId: '' };
+    var node = $('gsd-boot');
+    if (node) {
+      try {
+        var parsed = JSON.parse(node.textContent || '');
+        if (parsed && parsed.page) fromTemplate = parsed;
+      } catch (e) { /* unevaluated template marker, or empty */ }
+    }
+    var params = null;
+    try { params = new URLSearchParams(location.search); } catch (e2) { params = null; }
+    var queryPage = params ? normalizePage(params.get('page')) : '';
+    if (queryPage) {
+      var queryId = queryPage === 'detail' ? normalizeId(params.get('id')) : '';
+      return { page: queryPage, ticketId: queryId || (queryPage === 'detail' ? normalizeId(fromTemplate.ticketId) : '') };
+    }
+    return {
+      page: normalizePage(fromTemplate.page) || 'home',
+      ticketId: normalizeId(fromTemplate.ticketId)
+    };
+  }
+
+  function hashFor(route) {
+    if (route.page === 'detail') return route.id ? '#ticket/' + route.id : '#detail';
+    if (route.page === 'register') return '#register';
+    if (route.page === 'monitor') return '#monitor';
+    return '#dashboard';
+  }
+
+  function routeFromHash() {
+    var raw = (location.hash || '').replace(/^#/, '');
+    if (!raw) return null;
+    try { raw = decodeURIComponent(raw); } catch (e) {}
+    var ticket = raw.match(/^ticket\/(INC-\d{1,12})\/?$/i);
+    if (ticket) return { page: 'detail', id: ticket[1].toUpperCase() };
+    if (raw === 'detail' || raw === 'ticket') return { page: 'detail', id: '' };
+    if (raw === 'register') return { page: 'register', id: '' };
+    if (raw === 'monitor' || raw === 'queue') return { page: 'monitor', id: '' };
+    if (raw === 'dashboard' || raw === 'home') return { page: 'home', id: '' };
+    return { page: 'home', id: '' };
+  }
+
+  function resolveRoute() {
+    var fromHash = routeFromHash();
+    if (fromHash && location.hash) return fromHash;
+    var boot = readBoot();
+    return {
+      page: boot.page || 'home',
+      id: boot.page === 'detail' ? (boot.ticketId || '') : ''
+    };
+  }
+
+  function titleFor(route) {
+    if (route.page === 'register') return 'Register a ticket — Gemini Service Desk';
+    if (route.page === 'monitor') return 'Queue — Gemini Service Desk';
+    if (route.page === 'detail') {
+      return (route.id ? route.id + ' — ' : 'Ticket — ') + 'Gemini Service Desk';
+    }
+    return 'Home — Gemini Service Desk';
+  }
+
+  function navigate(page, id, preset) {
+    if (preset) state.preset = preset;
+    state.didNav = true;
+    var route = { page: page, id: id || '' };
+    var next = hashFor(route);
+    if (location.hash === next) applyRoute(route);
+    else location.hash = next;
+  }
+
+  function applyRoute(route) {
+    state.route = route;
+    if (route.id) state.lastTicketId = route.id;
+    document.title = titleFor(route);
+    document.querySelectorAll('[data-nav]').forEach(function (link) {
+      if (link.getAttribute('data-nav') === route.page) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    });
+    var ticketLink = $('nav-detail');
+    if (state.lastTicketId) {
+      ticketLink.href = '#ticket/' + state.lastTicketId;
+      ticketLink.textContent = state.lastTicketId;
+    } else {
+      ticketLink.href = '#detail';
+      ticketLink.textContent = 'Ticket';
+    }
+    ['home', 'register', 'monitor', 'detail'].forEach(function (name) {
+      $('view-' + name).hidden = name !== route.page;
+    });
+    if (route.page === 'home') renderHome();
+    if (route.page === 'register') renderRegister();
+    if (route.page === 'monitor') renderMonitor();
+    if (route.page === 'detail') {
+      if (!state.detail || state.detail.ID !== route.id) {
+        state.audit = [];
+        state.detailError = '';
+      }
+      renderDetail();
+      if (route.id) loadDetail(route.id);
+    }
+    if (state.didNav) {
+      var heading = $('view-' + route.page).querySelector('h1');
+      if (heading) {
+        heading.setAttribute('tabindex', '-1');
+        heading.focus();
+      }
+    }
+  }
+
+  var busyCount = 0;
+  function setBusy(on) {
+    busyCount += on ? 1 : -1;
+    if (busyCount < 0) busyCount = 0;
+    document.querySelector('.appbar').classList.toggle('is-busy', busyCount > 0);
+    $('main').setAttribute('aria-busy', busyCount > 0 ? 'true' : 'false');
+  }
+
+  function runServer(method, args) {
+    return new Promise(function (resolve, reject) {
+      if (!(window.google && google.script && google.script.run && google.script.run.withSuccessHandler)) {
+        reject(new Error(offlineMessage()));
+        return;
+      }
+      setBusy(true);
+      var runner = google.script.run
+        .withSuccessHandler(function (payload) {
+          setBusy(false);
+          resolve(payload);
+        })
+        .withFailureHandler(function (err) {
+          setBusy(false);
+          reject(new Error(err && err.message ? err.message : 'Request failed'));
+        });
+      runner[method].apply(runner, args || []);
+    });
+  }
+
+  function offlineMessage() {
+    if (isGoogleHost()) {
+      return 'Can’t reach the service desk API. Refresh the page, or redeploy the web app so DashboardApi.gs is included.';
+    }
+    return 'This preview can’t reach Apps Script. Open the deployed web app to load the live queue. On localhost, add ?sample=1 to walk all four pages with demo tickets.';
+  }
+
+  function toast(message, kind) {
+    var item = el('div', 'toast' + (kind ? ' toast-' + kind : ''), message);
+    item.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+    $('toasts').appendChild(item);
+    setTimeout(function () {
+      if (item.parentNode) item.parentNode.removeChild(item);
+    }, 4600);
+  }
+
+  function setBanner(message) {
+    var wrap = $('status-banner');
+    if (!message) {
+      wrap.hidden = true;
+      $('status-banner-text').textContent = '';
+      return;
+    }
+    $('status-banner-text').textContent = message;
+    wrap.hidden = false;
+  }
+
+  function formatWhen(iso) {
+    var t = Date.parse(iso);
+    if (isNaN(t)) return iso ? String(iso) : '—';
+    try {
+      return new Intl.DateTimeFormat(undefined, {
+        month: 'short', day: 'numeric', year: 'numeric',
+        hour: 'numeric', minute: '2-digit'
+      }).format(new Date(t));
+    } catch (e) {
+      return new Date(t).toUTCString();
+    }
+  }
+
+  function dayKey(iso) {
+    var t = Date.parse(iso);
+    if (isNaN(t)) return '';
+    var d = new Date(t);
+    var month = String(d.getMonth() + 1);
+    var day = String(d.getDate());
+    if (month.length < 2) month = '0' + month;
+    if (day.length < 2) day = '0' + day;
+    return d.getFullYear() + '-' + month + '-' + day;
+  }
+
+  function relativeTime(iso) {
+    var t = Date.parse(iso);
+    if (isNaN(t)) return '';
+    var min = Math.round((Date.now() - t) / 60000);
+    if (min < 1) return 'just now';
+    if (min < 60) return min + 'm ago';
+    var hr = Math.round(min / 60);
+    if (hr < 24) return hr + 'h ago';
+    var day = Math.round(hr / 24);
+    if (day < 14) return day + 'd ago';
+    return formatWhen(iso);
+  }
+
+  function slaPhrase(ticket) {
+    var due = Date.parse(ticket.SLA_Due);
+    if (isNaN(due)) return 'No SLA date';
+    var hours = Math.round(Math.abs(due - Date.now()) / 3600000);
+    var label = hours < 48 ? Math.max(hours, 1) + 'h' : Math.round(hours / 24) + 'd';
+    if (ticket.slaOverdue) return 'Overdue by ' + label;
+    if (ticket.Status === 'RESOLVED' || ticket.Status === 'CLOSED') return 'SLA ' + formatWhen(ticket.SLA_Due);
+    return 'Due in ' + label;
+  }
+
+  function findTicket(id) {
+    for (var i = 0; i < state.tickets.length; i++) {
+      if (state.tickets[i].ID === id) return state.tickets[i];
+    }
+    return null;
+  }
+
+  function upsertTicket(ticket) {
+    if (!ticket || !ticket.ID) return;
+    var found = false;
+    state.tickets = state.tickets.map(function (row) {
+      if (row.ID !== ticket.ID) return row;
+      found = true;
+      return ticket;
+    });
+    if (!found) state.tickets.unshift(ticket);
+  }
+
+  function windowDays() {
+    return (state.config && state.config.resolvedWindowDays) || 7;
+  }
+
+  function counts() {
+    var c = { OPEN: 0, IN_PROGRESS: 0, RESOLVED: 0, CLOSED: 0, overdue: 0, active: 0, recentResolved: 0, recentClosed: 0 };
+    state.tickets.forEach(function (t) {
+      if (c[t.Status] != null) c[t.Status] += 1;
+      if (t.Status === 'OPEN' || t.Status === 'IN_PROGRESS') {
+        c.active += 1;
+        if (t.slaOverdue) c.overdue += 1;
+      }
+      if (t.resolvedRecent && t.Status === 'RESOLVED') c.recentResolved += 1;
+      if (t.resolvedRecent && t.Status === 'CLOSED') c.recentClosed += 1;
+    });
+    c.breach = c.active ? Math.round((c.overdue / c.active) * 1000) / 10 : 0;
+    return c;
+  }
+
+  function breachLabel(rate) {
+    if (!rate) return '0%';
+    if (Math.round(rate) === rate) return String(rate) + '%';
+    return rate.toFixed(1) + '%';
+  }
+
+  function onDashboard(payload) {
+    payload = payload || {};
+    state.tickets = payload.tickets || [];
+    if (payload.config) state.config = payload.config;
+    state.generatedAt = payload.generatedAt || '';
+    state.loadError = payload.error || '';
+    state.loaded = true;
+    state.loading = false;
+    setBanner(state.loadError);
+    var stamp = state.generatedAt ? formatWhen(state.generatedAt) : '—';
+    $('generated-at').textContent = stamp;
+    $('generated-at').setAttribute('datetime', state.generatedAt || '');
+    $('updated-label').textContent = state.generatedAt ? 'Updated ' + stamp : 'Updated';
+    ensureFormOptions();
+    renderCurrent();
+  }
+
+  function refreshDashboard() {
+    state.loading = !state.loaded;
+    if (!state.loaded) renderCurrent();
+    return runServer('getDashboardData').then(onDashboard, function (err) {
+      state.loading = false;
+      state.loaded = true;
+      state.loadError = err.message || 'Could not load tickets.';
+      setBanner(state.loadError);
+      renderCurrent();
+    });
+  }
+
+  function renderCurrent() {
+    if (state.route.page === 'home') renderHome();
+    else if (state.route.page === 'monitor') renderMonitor();
+    else if (state.route.page === 'detail') renderDetail();
+    else if (state.route.page === 'register') renderRegister();
+  }
+
+  function renderHome() {
+    var showSkeleton = !state.loaded;
+    $('home-skeleton').hidden = !showSkeleton;
+    $('home-body').hidden = showSkeleton;
+    if (showSkeleton) return;
+    var hasRows = state.tickets.length > 0;
+    var failed = !hasRows && !!state.loadError;
+    $('home-empty').hidden = hasRows;
+    $('home-data').hidden = !hasRows;
+    $('empty-retry').hidden = !failed;
+    if (!hasRows) {
+      $('home-empty-title').textContent = failed ? 'The queue didn’t load' : 'No tickets yet';
+      $('home-empty-copy').textContent = failed
+        ? 'Check the message above, then try again. Chat tickets land in the same sheet.'
+        : 'When someone files a ticket in Chat or on Register, the KPIs and charts fill in here.';
+      destroyCharts();
+      return;
+    }
+    renderKpis();
+    renderCharts();
+    renderActivity();
+    renderMermaid();
+  }
+
+  function renderKpis() {
+    var c = counts();
+    var days = windowDays();
+    var cards = [
+      { label: 'Open', value: c.OPEN, sub: 'Waiting for an owner', kind: '', preset: { reset: true, status: 'OPEN' } },
+      { label: 'In progress', value: c.IN_PROGRESS, sub: 'Someone is on it', kind: '', preset: { reset: true, status: 'IN_PROGRESS' } },
+      { label: 'Overdue', value: c.overdue, sub: 'Active tickets past SLA', kind: c.overdue ? 'bad' : '', preset: { reset: true, overdue: true } },
+      { label: 'Resolved', value: c.RESOLVED, sub: c.recentResolved + ' updated in ' + days + ' days', kind: 'good', preset: { reset: true, status: 'RESOLVED' } },
+      { label: 'Closed', value: c.CLOSED, sub: c.recentClosed + ' updated in ' + days + ' days', kind: '', preset: { reset: true, status: 'CLOSED' } },
+      { label: 'SLA breach rate', value: breachLabel(c.breach), sub: c.overdue + ' of ' + c.active + ' active', kind: c.breach ? 'warn' : 'good', preset: { reset: true, overdue: true } }
+    ];
+    var row = $('kpi-row');
+    clear(row);
+    cards.forEach(function (card) {
+      var button = el('button', 'kpi' + (card.kind ? ' ' + card.kind : ''));
+      button.type = 'button';
+      button.appendChild(el('span', 'kpi-label', card.label));
+      button.appendChild(el('span', 'kpi-value', String(card.value)));
+      button.appendChild(el('span', 'kpi-sub', card.sub));
+      button.addEventListener('click', function () { navigate('monitor', '', card.preset); });
+      row.appendChild(button);
+    });
+  }
+
+  function destroyCharts() {
+    Object.keys(state.charts).forEach(function (key) {
+      if (state.charts[key]) state.charts[key].destroy();
+    });
+    state.charts = {};
+  }
+
+  function countBy(list, field) {
+    var map = {};
+    list.forEach(function (item) {
+      var key = item || 'Unset';
+      map[key] = (map[key] || 0) + 1;
+    });
+    return map;
+  }
+
+  function renderCharts() {
+    destroyCharts();
+    if (typeof Chart === 'undefined') {
+      ['priority', 'status', 'category', 'trend'].forEach(function (name) {
+        $(name === 'trend' ? 'chart-trend-empty' : 'chart-' + name + '-empty').hidden = false;
+        $(name === 'trend' ? 'chart-trend-empty' : 'chart-' + name + '-empty').textContent = 'Charts couldn’t load from the CDN. The numbers above are still current.';
+        $('chart-' + name).hidden = true;
+      });
+      return;
+    }
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    Chart.defaults.font.family = 'Roboto, Arial, sans-serif';
+    Chart.defaults.color = '#5f6368';
+    Chart.defaults.borderColor = '#dadce0';
+    var priorities = (state.config.priorities || FALLBACK_CONFIG.priorities).slice();
+    var statuses = (state.config.statuses || FALLBACK_CONFIG.statuses).slice();
+    var categories = (state.config.categories || FALLBACK_CONFIG.categories).slice();
+    drawDoughnut('priority', priorities, priorities.map(function (p) { return state.tickets.filter(function (t) { return t.Priority === p; }).length; }), 'Tickets by priority');
+    drawBar('status', statuses.map(function (s) { return STATUS_LABEL[s] || s; }), statuses.map(function (s) { return state.tickets.filter(function (t) { return t.Status === s; }).length; }), statuses.map(function (s) { return CHART_COLORS[s] || '#1a73e8'; }), 'Tickets by status');
+    drawBar('category', categories, categories.map(function (c) { return state.tickets.filter(function (t) { return t.Category === c; }).length; }), categories.map(function (c) { return CHART_COLORS[c] || '#4285f4'; }), 'Tickets by category');
+    drawTrend(reduce);
+    requestAnimationFrame(function () {
+      Object.keys(state.charts).forEach(function (key) {
+        if (state.charts[key] && state.charts[key].resize) state.charts[key].resize();
+      });
+    });
+  }
+
+  function chartOptions(horizontal) {
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    return {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: reduce ? false : { duration: 400 },
+      indexAxis: horizontal ? 'y' : 'x',
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { color: '#f1f3f4' }, ticks: { precision: 0 } },
+        y: { grid: { display: false }, ticks: { precision: 0 } }
+      }
+    };
+  }
+
+  function drawDoughnut(name, labels, values, summaryLead) {
+    var canvas = $('chart-' + name);
+    var empty = $('chart-' + name + '-empty');
+    var total = values.reduce(function (sum, n) { return sum + n; }, 0);
+    $('chart-' + name + '-summary').textContent = labels.map(function (label, i) {
+      return (PRIORITY_LABEL[label] || label) + ' ' + values[i];
+    }).join(' · ');
+    if (!total) {
+      canvas.hidden = true;
+      empty.hidden = false;
+      return;
+    }
+    canvas.hidden = false;
+    empty.hidden = true;
+    state.charts[name] = new Chart(canvas, {
+      type: 'doughnut',
+      data: {
+        labels: labels,
+        datasets: [{
+          data: values,
+          backgroundColor: labels.map(function (label) { return CHART_COLORS[label] || '#4285f4'; }),
+          borderWidth: 2,
+          borderColor: '#fff'
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: '62%',
+        plugins: {
+          legend: { position: 'bottom', labels: { boxWidth: 10, boxHeight: 10 } }
+        }
+      },
+      plugins: [{
+        id: 'centerText',
+        afterDraw: function (chart) {
+          var meta = chart.getDatasetMeta(0);
+          if (!meta.data.length) return;
+          var ctx = chart.ctx;
+          ctx.save();
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#202124';
+          ctx.font = '500 22px Roboto, Arial, sans-serif';
+          ctx.fillText(String(total), meta.data[0].x, meta.data[0].y - 8);
+          ctx.fillStyle = '#5f6368';
+          ctx.font = '12px Roboto, Arial, sans-serif';
+          ctx.fillText('tickets', meta.data[0].x, meta.data[0].y + 12);
+          ctx.restore();
+        }
+      }]
+    });
+  }
+
+  function drawBar(name, labels, values, colors, summaryLead) {
+    var canvas = $('chart-' + name);
+    var empty = $('chart-' + name + '-empty');
+    $('chart-' + name + '-summary').textContent = labels.map(function (label, i) { return label + ' ' + values[i]; }).join(' · ');
+    if (!values.some(function (n) { return n > 0; })) {
+      canvas.hidden = true;
+      empty.hidden = false;
+      return;
+    }
+    canvas.hidden = false;
+    empty.hidden = true;
+    var options = chartOptions(true);
+    options.plugins.legend.display = false;
+    state.charts[name] = new Chart(canvas, {
+      type: 'bar',
+      data: { labels: labels, datasets: [{ data: values, backgroundColor: colors, borderRadius: 6, maxBarThickness: 18 }] },
+      options: options
+    });
+  }
+
+  function drawTrend() {
+    var canvas = $('chart-trend');
+    var empty = $('chart-trend-empty');
+    var labels = [];
+    var values = [];
+    var now = new Date();
+    for (var i = 13; i >= 0; i--) {
+      var day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      var key = dayKey(day.toISOString());
+      labels.push(day.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }));
+      values.push(state.tickets.filter(function (t) { return dayKey(t.Created) === key; }).length);
+    }
+    var opened = values.reduce(function (sum, n) { return sum + n; }, 0);
+    $('chart-trend-summary').textContent = opened + ' opened in the last 14 days';
+    if (!state.tickets.length) {
+      canvas.hidden = true;
+      empty.hidden = false;
+      return;
+    }
+    canvas.hidden = false;
+    empty.hidden = true;
+    var options = chartOptions(false);
+    options.plugins.legend.display = false;
+    options.scales.y.grid.display = true;
+    state.charts.trend = new Chart(canvas, {
+      type: 'line',
+      data: {
+        labels: labels,
+        datasets: [{
+          data: values,
+          borderColor: '#1a73e8',
+          backgroundColor: 'rgba(26, 115, 232, 0.12)',
+          fill: true,
+          tension: 0.3,
+          pointRadius: 3,
+          pointBackgroundColor: '#1a73e8'
+        }]
+      },
+      options: options
+    });
+  }
+
+  function renderActivity() {
+    var list = $('activity-list');
+    clear(list);
+    var rows = state.tickets.slice().sort(function (a, b) {
+      return String(b.Updated).localeCompare(String(a.Updated));
+    }).slice(0, 8);
+    $('activity-empty').hidden = rows.length > 0;
+    list.hidden = rows.length === 0;
+    rows.forEach(function (ticket) {
+      var li = el('li');
+      var link = el('a');
+      link.href = '#ticket/' + ticket.ID;
+      var chip = statusChip(ticket.Status);
+      var body = el('span');
+      body.appendChild(el('span', 'act-title', ticket.Title || ticket.ID));
+      var meta = el('span', 'act-meta', ticket.ID + ' · ' + (ticket.Assignee || 'Unassigned'));
+      meta.style.display = 'block';
+      body.appendChild(meta);
+      link.appendChild(chip);
+      link.appendChild(body);
+      link.appendChild(el('span', 'act-time', relativeTime(ticket.Updated)));
+      li.appendChild(link);
+      list.appendChild(li);
+    });
+  }
+
+  function renderMermaid() {
+    if (state.mermaidDone) return;
+    var target = $('arch-mermaid');
+    var fallback = $('arch-fallback');
+    if (typeof mermaid === 'undefined') {
+      target.hidden = true;
+      fallback.hidden = false;
+      return;
+    }
+    var source = [
+      'flowchart LR',
+      '  User[Workspace user]',
+      '  Web[Web console]',
+      '  Chat[Google Chat]',
+      '  API[Ticket service]',
+      '  Sheet[(Google Sheets)]',
+      '  Gem[Gemini]',
+      '  User --> Web',
+      '  User --> Chat',
+      '  Web --> API',
+      '  Chat --> API',
+      '  API --> Sheet',
+      '  API --> Gem'
+    ].join('\n');
+    try {
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: 'strict',
+        theme: 'base',
+        themeVariables: {
+          primaryColor: '#e8f0fe',
+          primaryTextColor: '#202124',
+          primaryBorderColor: '#1a73e8',
+          lineColor: '#5f6368',
+          fontFamily: 'Roboto, Arial, sans-serif'
+        }
+      });
+      mermaid.render('gsdArch' + Date.now(), source).then(function (result) {
+        target.innerHTML = result.svg;
+        target.hidden = false;
+        fallback.hidden = true;
+        state.mermaidDone = true;
+      }).catch(function () {
+        target.hidden = true;
+        fallback.hidden = false;
+      });
+    } catch (e) {
+      target.hidden = true;
+      fallback.hidden = false;
+    }
+  }
+
+  function statusChip(status) {
+    var kind = status === 'IN_PROGRESS' ? 'progress' : String(status || '').toLowerCase();
+    var chip = el('span', 'chip ' + kind);
+    chip.appendChild(el('span', 'dot'));
+    chip.appendChild(document.createTextNode(STATUS_LABEL[status] || status || 'Unknown'));
+    return chip;
+  }
+
+  function priorityChip(priority) {
+    var chip = el('span', 'chip ' + String(priority || '').toLowerCase());
+    chip.appendChild(el('span', 'dot'));
+    chip.appendChild(document.createTextNode(PRIORITY_LABEL[priority] || priority || 'Unset'));
+    return chip;
+  }
+
+  function ensureFormOptions() {
+    fillSelect('ticket-category', state.config.categories || [], 'Let Gemini classify', false);
+    fillSelect('ticket-priority', state.config.priorities || [], 'Let Gemini set priority', true);
+    fillSelect('f-status', state.config.statuses || [], 'Any status', true);
+    fillSelect('f-priority', state.config.priorities || [], 'Any priority', true);
+    fillSelect('f-category', state.config.categories || [], 'Any category', false);
+  }
+
+  function fillSelect(id, values, placeholder, useLabels) {
+    var select = $(id);
+    if (!select) return;
+    var current = select.value;
+    var wanted = [''].concat(values);
+    var have = Array.prototype.map.call(select.options, function (opt) { return opt.value; });
+    if (have.join('|') === wanted.join('|')) return;
+    clear(select);
+    var first = el('option', '', placeholder);
+    first.value = '';
+    select.appendChild(first);
+    values.forEach(function (value) {
+      var opt = el('option', '', useLabels ? (PRIORITY_LABEL[value] || STATUS_LABEL[value] || value) : value);
+      opt.value = value;
+      select.appendChild(opt);
+    });
+    select.value = wanted.indexOf(current) !== -1 ? current : '';
+  }
+
+  function showFieldError(fieldId, errorId, message) {
+    var field = $(fieldId);
+    var node = $(errorId);
+    if (!message) {
+      field.classList.remove('is-invalid');
+      node.hidden = true;
+      node.textContent = '';
+      return;
+    }
+    field.classList.add('is-invalid');
+    node.hidden = false;
+    node.textContent = message;
+  }
+
+  function clientErrors(form) {
+    var errors = [];
+    var title = (form.title || '').trim();
+    var description = (form.description || '').trim();
+    var email = (form.requesterEmail || '').trim();
+    if (!title) errors.push({ field: 'title', message: 'Title is required.' });
+    else if (title.length < 3) errors.push({ field: 'title', message: 'Title must be at least 3 characters.' });
+    if (!description) errors.push({ field: 'description', message: 'Description is required.' });
+    else if (description.length < 8) errors.push({ field: 'description', message: 'Description must be at least 8 characters.' });
+    if (email && !/^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/.test(email)) {
+      errors.push({ field: 'requesterEmail', message: 'Enter a valid requester email.' });
+    }
+    return errors;
+  }
+
+  function applyFormErrors(errors) {
+    var map = { title: ['field-title', 'title-error'], description: ['field-description', 'description-error'], requesterEmail: ['field-requester', 'requester-error'], category: ['field-category', 'category-error'], priority: ['field-priority', 'priority-error'] };
+    Object.keys(map).forEach(function (key) { showFieldError(map[key][0], map[key][1], ''); });
+    (errors || []).forEach(function (item) {
+      var pair = map[item.field];
+      if (pair) showFieldError(pair[0], pair[1], item.message);
+    });
+    if (errors && errors.length) {
+      var first = $(map[errors[0].field] ? map[errors[0].field][0] : 'field-title').querySelector('input, textarea, select');
+      if (first) first.focus();
+    }
+  }
+
+  function readRegisterForm() {
+    return {
+      title: $('ticket-title').value,
+      description: $('ticket-description').value,
+      requesterEmail: $('requester-email').value,
+      category: $('ticket-category').value,
+      priority: $('ticket-priority').value
+    };
+  }
+
+  function renderRegister() {
+    ensureFormOptions();
+  }
+
+  function showRegisterSuccess(payload) {
+    var ticket = payload.ticket || {};
+    var classification = payload.classification || {};
+    $('register-form').hidden = true;
+    var box = $('register-success');
+    clear(box);
+    box.hidden = false;
+    var mark = el('div', 'success-mark');
+    mark.setAttribute('aria-hidden', 'true');
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('fill', 'currentColor');
+    path.setAttribute('d', 'M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z');
+    svg.appendChild(path);
+    mark.appendChild(svg);
+    box.appendChild(mark);
+    box.appendChild(el('h2', '', 'Ticket ' + (ticket.ID || '') + ' filed'));
+    box.appendChild(el('p', 'lede', classificationCopy(classification)));
+    var dl = el('dl', 'kv');
+    [
+      ['Ticket', ticket.ID || '—'],
+      ['Status', STATUS_LABEL[ticket.Status] || ticket.Status || '—'],
+      ['Priority', PRIORITY_LABEL[ticket.Priority] || ticket.Priority || '—'],
+      ['Category', ticket.Category || '—'],
+      ['Requester', ticket.Requester || '—'],
+      ['SLA', formatWhen(ticket.SLA_Due)]
+    ].forEach(function (pair) {
+      dl.appendChild(el('dt', '', pair[0]));
+      dl.appendChild(el('dd', '', pair[1]));
+    });
+    box.appendChild(dl);
+    if (ticket.GeminiSummary) {
+      var callout = el('div', 'callout');
+      callout.appendChild(el('h3', '', 'Gemini summary'));
+      callout.appendChild(el('p', '', ticket.GeminiSummary));
+      box.appendChild(callout);
+    }
+    var actions = el('div', 'form-actions');
+    var open = el('button', 'btn btn-primary', 'Open ticket');
+    open.type = 'button';
+    open.addEventListener('click', function () { navigate('detail', ticket.ID); });
+    var another = el('button', 'btn', 'File another');
+    another.type = 'button';
+    another.addEventListener('click', resetRegisterForm);
+    actions.appendChild(open);
+    actions.appendChild(another);
+    box.appendChild(actions);
+  }
+
+  function classificationCopy(classification) {
+    var priority = classification.prioritySource === 'operator'
+      ? 'Priority was set from your hint.'
+      : 'Gemini chose the priority.';
+    var category = classification.categorySource === 'operator'
+      ? 'Category was set from your override.'
+      : 'Gemini chose the category.';
+    return priority + ' ' + category;
+  }
+
+  function resetRegisterForm() {
+    $('register-form').reset();
+    $('register-form').hidden = false;
+    $('register-success').hidden = true;
+    applyFormErrors([]);
+    $('ticket-title').focus();
+  }
+
+  function submitRegister(event) {
+    event.preventDefault();
+    var form = readRegisterForm();
+    var errors = clientErrors(form);
+    applyFormErrors(errors);
+    if (errors.length) return;
+    var button = $('register-submit');
+    button.disabled = true;
+    button.textContent = 'Filing ticket…';
+    runServer('createTicketFromForm', [form]).then(function (payload) {
+      button.disabled = false;
+      button.textContent = 'File ticket';
+      if (!payload || payload.ok === false) {
+        if (payload && payload.errors) applyFormErrors(payload.errors);
+        toast((payload && payload.error) || 'Could not file the ticket.', 'error');
+        return;
+      }
+      upsertTicket(payload.ticket);
+      showRegisterSuccess(payload);
+      if (payload.warning) toast(payload.warning, 'error');
+      else toast('Filed ' + payload.ticket.ID, 'success');
+      refreshDashboard();
+    }, function (err) {
+      button.disabled = false;
+      button.textContent = 'File ticket';
+      toast(err.message, 'error');
+    });
+  }
+
+  function resetFilters() {
+    $('q').value = '';
+    $('f-status').value = '';
+    $('f-priority').value = '';
+    $('f-category').value = '';
+    $('f-assignee').value = '';
+    $('f-from').value = '';
+    $('f-to').value = '';
+    $('f-overdue').checked = false;
+    state.page = 1;
+  }
+
+  function applyPreset(preset) {
+    if (!preset) return;
+    if (preset.reset) resetFilters();
+    if (preset.status != null) $('f-status').value = preset.status;
+    if (preset.overdue != null) $('f-overdue').checked = !!preset.overdue;
+    state.page = 1;
+  }
+
+  function fillAssignees() {
+    var select = $('f-assignee');
+    var current = select.value;
+    var names = [];
+    var seen = {};
+    state.tickets.forEach(function (ticket) {
+      if (!ticket.Assignee || seen[ticket.Assignee]) return;
+      seen[ticket.Assignee] = true;
+      names.push(ticket.Assignee);
+    });
+    names.sort(function (a, b) { return a.localeCompare(b); });
+    clear(select);
+    var all = el('option', '', 'Any assignee');
+    all.value = '';
+    select.appendChild(all);
+    var none = el('option', '', 'Unassigned');
+    none.value = '__none__';
+    select.appendChild(none);
+    names.forEach(function (name) {
+      var opt = el('option', '', name);
+      opt.value = name;
+      select.appendChild(opt);
+    });
+    var keep = current === '' || current === '__none__' || !!seen[current];
+    select.value = keep ? current : '';
+  }
+
+  function filteredTickets() {
+    var q = $('q').value.trim().toLowerCase();
+    var status = $('f-status').value;
+    var priority = $('f-priority').value;
+    var category = $('f-category').value;
+    var assignee = $('f-assignee').value;
+    var from = $('f-from').value;
+    var to = $('f-to').value;
+    var overdue = $('f-overdue').checked;
+    return state.tickets.filter(function (ticket) {
+      if (status && ticket.Status !== status) return false;
+      if (priority && ticket.Priority !== priority) return false;
+      if (category && ticket.Category !== category) return false;
+      if (assignee === '__none__' && ticket.Assignee) return false;
+      if (assignee && assignee !== '__none__' && ticket.Assignee !== assignee) return false;
+      if (overdue && !ticket.slaOverdue) return false;
+      var created = dayKey(ticket.Created);
+      if (from && created && created < from) return false;
+      if (to && created && created > to) return false;
+      if (!q) return true;
+      var hay = [ticket.ID, ticket.Title, ticket.Description, ticket.Requester, ticket.Assignee, ticket.GeminiSummary, ticket.Category, ticket.Priority, ticket.Status].join(' ').toLowerCase();
+      return hay.indexOf(q) !== -1;
+    });
+  }
+
+  function compareTickets(a, b) {
+    var key = state.sortKey;
+    var av = a[key] || '';
+    var bv = b[key] || '';
+    var result = 0;
+    if (key === 'Priority') result = (PRIORITY_RANK[av] || 9) - (PRIORITY_RANK[bv] || 9);
+    else if (key === 'Status') result = (STATUS_RANK[av] || 9) - (STATUS_RANK[bv] || 9);
+    else result = String(av).localeCompare(String(bv), undefined, { numeric: true, sensitivity: 'base' });
+    if (result === 0) result = String(a.ID).localeCompare(String(b.ID));
+    return state.sortDir === 'asc' ? result : -result;
+  }
+
+  function renderMonitor() {
+    if (state.preset) {
+      applyPreset(state.preset);
+      state.preset = null;
+    }
+    fillAssignees();
+    var body = $('queue-body');
+    clear(body);
+    if (!state.loaded) {
+      $('queue-count').textContent = 'Loading the queue…';
+      $('queue-pager').hidden = true;
+      for (var s = 0; s < 6; s++) {
+        var sk = el('tr');
+        var td = el('td');
+        td.colSpan = 9;
+        var bar = el('div', 'sk sk-line');
+        td.appendChild(bar);
+        sk.appendChild(td);
+        body.appendChild(sk);
+      }
+      return;
+    }
+    updateSortHeaders();
+    var rows = filteredTickets().sort(compareTickets);
+    var pageSize = Number($('page-size').value) || 25;
+    var pages = Math.max(1, Math.ceil(rows.length / pageSize));
+    if (state.page > pages) state.page = pages;
+    if (state.page < 1) state.page = 1;
+    var start = (state.page - 1) * pageSize;
+    var slice = rows.slice(start, start + pageSize);
+    var noun = rows.length === 1 ? 'ticket' : 'tickets';
+    $('queue-count').textContent = rows.length
+      ? ('Showing ' + (start + 1) + '–' + (start + slice.length) + ' of ' + rows.length + ' ' + noun)
+      : (state.tickets.length ? 'No tickets match these filters' : 'No tickets yet');
+    if (!slice.length) {
+      var failedLoad = !state.tickets.length && !!state.loadError;
+      var empty = el('tr');
+      var cell = el('td');
+      cell.colSpan = 9;
+      var wrap = el('div', 'empty');
+      wrap.appendChild(el('h2', '', state.tickets.length ? 'No tickets match' : (failedLoad ? 'The queue didn’t load' : 'The queue is empty')));
+      wrap.appendChild(el('p', 'lede', state.tickets.length
+        ? 'Clear a filter or search to see the rest of the queue.'
+        : (failedLoad
+          ? 'The service desk API did not respond. Refresh the page, or open the deployed web app.'
+          : 'File a ticket from Register, or wait for one to arrive from Chat.')));
+      var cta = el('button', 'btn btn-primary', state.tickets.length ? 'Clear filters' : (failedLoad ? 'Try again' : 'Register a ticket'));
+      cta.type = 'button';
+      cta.addEventListener('click', function () {
+        if (state.tickets.length) {
+          resetFilters();
+          renderMonitor();
+        } else if (failedLoad) refreshDashboard();
+        else navigate('register');
+      });
+      wrap.appendChild(cta);
+      cell.appendChild(wrap);
+      empty.appendChild(cell);
+      body.appendChild(empty);
+      $('queue-pager').hidden = true;
+      return;
+    }
+    slice.forEach(function (ticket) {
+      var tr = el('tr');
+      if (ticket.slaOverdue) tr.className = 'is-overdue';
+      tr.addEventListener('click', function (event) {
+        if (event.target.closest && event.target.closest('a')) return;
+        navigate('detail', ticket.ID);
+      });
+      tr.appendChild(idCell(ticket));
+      tr.appendChild(titleCell(ticket));
+      tr.appendChild(chipCell(statusChip(ticket.Status)));
+      tr.appendChild(chipCell(priorityChip(ticket.Priority)));
+      tr.appendChild(textCell(ticket.Category || '—'));
+      tr.appendChild(textCell(ticket.Requester || '—'));
+      tr.appendChild(textCell(ticket.Assignee || 'Unassigned'));
+      tr.appendChild(textCell(relativeTime(ticket.Updated) || '—'));
+      tr.appendChild(slaCell(ticket));
+      body.appendChild(tr);
+    });
+    renderPager(pages);
+  }
+
+  function idCell(ticket) {
+    var td = el('td');
+    var link = el('a', 'id-link', ticket.ID);
+    link.href = '#ticket/' + ticket.ID;
+    link.setAttribute('aria-label', 'Open ' + ticket.ID + (ticket.Title ? ', ' + ticket.Title : ''));
+    td.appendChild(link);
+    return td;
+  }
+
+  function titleCell(ticket) {
+    var td = el('td');
+    td.appendChild(el('div', 'title-main', ticket.Title || '—'));
+    if (ticket.GeminiSummary) td.appendChild(el('div', 'title-sub', ticket.GeminiSummary));
+    return td;
+  }
+
+  function textCell(text) {
+    return el('td', '', text);
+  }
+
+  function chipCell(chip) {
+    var td = el('td');
+    td.appendChild(chip);
+    return td;
+  }
+
+  function slaCell(ticket) {
+    var td = el('td');
+    td.appendChild(document.createTextNode(formatWhen(ticket.SLA_Due)));
+    if (ticket.slaOverdue) {
+      var badge = el('span', 'chip overdue overdue-note', 'Overdue');
+      td.appendChild(badge);
+    }
+    return td;
+  }
+
+  function updateSortHeaders() {
+    document.querySelectorAll('#queue-table th').forEach(function (th) {
+      var button = th.querySelector('button');
+      if (!button) return;
+      var key = button.getAttribute('data-sort');
+      var active = key === state.sortKey;
+      th.setAttribute('aria-sort', active ? (state.sortDir === 'asc' ? 'ascending' : 'descending') : 'none');
+      var label = button.getAttribute('data-label') || button.textContent.replace(/ [↑↓]$/, '');
+      button.setAttribute('data-label', label);
+      button.textContent = label + (active ? (state.sortDir === 'asc' ? ' ↑' : ' ↓') : '');
+    });
+  }
+
+  function renderPager(pages) {
+    var nav = $('queue-pager');
+    clear(nav);
+    if (pages < 2) {
+      nav.hidden = true;
+      return;
+    }
+    nav.hidden = false;
+    var prev = el('button', 'btn', 'Previous');
+    prev.type = 'button';
+    prev.disabled = state.page === 1;
+    prev.addEventListener('click', function () { state.page -= 1; renderMonitor(); });
+    nav.appendChild(prev);
+    var group = el('div', 'pages');
+    var start = Math.max(1, state.page - 2);
+    var end = Math.min(pages, start + 4);
+    start = Math.max(1, end - 4);
+    for (var i = start; i <= end; i++) {
+      var btn = el('button', 'btn', String(i));
+      btn.type = 'button';
+      if (i === state.page) btn.setAttribute('aria-current', 'page');
+      (function (n) {
+        btn.addEventListener('click', function () { state.page = n; renderMonitor(); });
+      })(i);
+      group.appendChild(btn);
+    }
+    nav.appendChild(group);
+    var next = el('button', 'btn', 'Next');
+    next.type = 'button';
+    next.disabled = state.page === pages;
+    next.addEventListener('click', function () { state.page += 1; renderMonitor(); });
+    nav.appendChild(next);
+  }
+
+  function loadDetail(id) {
+    if (!id) return;
+    state.detailLoading = true;
+    runServer('getTicketDetail', [id]).then(function (payload) {
+      state.detailLoading = false;
+      if (state.route.page !== 'detail' || state.route.id !== id) return;
+      if (!payload || payload.ok === false) {
+        state.detailError = (payload && payload.error) || 'Could not load that ticket.';
+        if (!(state.detail && state.detail.ID === id)) state.detail = null;
+        renderDetail();
+        return;
+      }
+      state.detail = payload.ticket;
+      state.audit = payload.audit || [];
+      state.detailError = '';
+      if (payload.config) state.config = payload.config;
+      upsertTicket(payload.ticket);
+      renderDetail();
+    }, function (err) {
+      state.detailLoading = false;
+      if (state.route.page !== 'detail' || state.route.id !== id) return;
+      state.detailError = err.message;
+      renderDetail();
+    });
+  }
+
+  function reloadAudit(id) {
+    runServer('listAuditForTicket', [id]).then(function (payload) {
+      if (!payload || payload.ok === false) {
+        toast((payload && payload.error) || 'Could not load activity.', 'error');
+        return;
+      }
+      if (state.route.id !== id) return;
+      state.audit = payload.entries || [];
+      renderDetail();
+    }, function (err) { toast(err.message, 'error'); });
+  }
+
+  function renderDetail() {
+    var root = $('detail-root');
+    var id = state.route.id;
+    clear(root);
+    if (!id) {
+      var empty = el('div', 'card empty');
+      empty.appendChild(el('h1', '', 'Ticket'));
+      empty.appendChild(el('p', 'lede', 'Open a row in the queue to assign it, change status, or read the audit history.'));
+      var go = el('button', 'btn btn-primary', 'Open queue');
+      go.type = 'button';
+      go.addEventListener('click', function () { navigate('monitor'); });
+      empty.appendChild(go);
+      root.appendChild(empty);
+      return;
+    }
+    var ticket = (state.detail && state.detail.ID === id) ? state.detail : findTicket(id);
+    if (!ticket) {
+      if (state.detailError) {
+        var failed = el('div', 'card empty');
+        failed.appendChild(el('h1', '', id));
+        failed.appendChild(el('p', 'lede', state.detailError));
+        var back = el('button', 'btn', 'Back to queue');
+        back.type = 'button';
+        back.addEventListener('click', function () { navigate('monitor'); });
+        failed.appendChild(back);
+        root.appendChild(failed);
+        return;
+      }
+      root.appendChild(detailSkeleton(id));
+      return;
+    }
+    root.appendChild(detailView(ticket));
+  }
+
+  function detailSkeleton(id) {
+    var card = el('div', 'card');
+    card.appendChild(el('h1', '', id));
+    card.appendChild(el('p', 'lede', 'Loading ticket…'));
+    for (var i = 0; i < 4; i++) card.appendChild(el('div', 'sk sk-line'));
+    return card;
+  }
+
+  function detailView(ticket) {
+    var grid = el('div', 'detail-grid');
+    var main = el('div');
+    var crumbs = el('nav', 'crumbs');
+    crumbs.setAttribute('aria-label', 'Breadcrumb');
+    var queueLink = el('a', '', 'Queue');
+    queueLink.href = '#monitor';
+    crumbs.appendChild(queueLink);
+    crumbs.appendChild(el('span', '', '/'));
+    crumbs.appendChild(el('span', '', ticket.ID));
+    main.appendChild(crumbs);
+    var heading = el('h1', '', ticket.Title || ticket.ID);
+    main.appendChild(heading);
+    var chips = el('div', 'head-row');
+    chips.appendChild(el('span', 'id-link', ticket.ID));
+    chips.appendChild(statusChip(ticket.Status));
+    chips.appendChild(priorityChip(ticket.Priority));
+    if (ticket.slaOverdue) chips.appendChild(el('span', 'chip overdue', 'Overdue'));
+    var copy = el('button', 'btn btn-quiet', 'Copy ID');
+    copy.type = 'button';
+    copy.addEventListener('click', function () {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(ticket.ID).then(function () {
+          toast('Copied ' + ticket.ID, 'success');
+        }, function () { toast('Could not copy the ticket ID.', 'error'); });
+      } else {
+        toast(ticket.ID, 'info');
+      }
+    });
+    chips.appendChild(copy);
+    main.appendChild(chips);
+    main.appendChild(el('p', 'lede', slaPhrase(ticket)));
+
+    var fields = el('div', 'card');
+    fields.appendChild(el('h2', '', 'Details'));
+    var dl = el('dl', 'kv');
+    [
+      ['Requester', ticket.Requester || '—'],
+      ['Assignee', ticket.Assignee || 'Unassigned'],
+      ['Category', ticket.Category || '—'],
+      ['Opened', formatWhen(ticket.Created)],
+      ['Updated', formatWhen(ticket.Updated)],
+      ['SLA due', formatWhen(ticket.SLA_Due)]
+    ].forEach(function (pair) {
+      dl.appendChild(el('dt', '', pair[0]));
+      dl.appendChild(el('dd', '', pair[1]));
+    });
+    fields.appendChild(dl);
+    fields.appendChild(el('h2', '', 'Description'));
+    fields.appendChild(el('p', 'desc', ticket.Description || 'No description.'));
+    if (ticket.GeminiSummary) {
+      var summary = el('div', 'callout');
+      summary.appendChild(el('h3', '', 'Gemini summary'));
+      summary.appendChild(el('p', '', ticket.GeminiSummary));
+      fields.appendChild(summary);
+    }
+    var suggestion = state.suggestions[ticket.ID];
+    if (suggestion) {
+      var fix = el('div', 'callout good');
+      fix.appendChild(el('h3', '', 'Suggested fix'));
+      fix.appendChild(el('p', '', suggestion));
+      fields.appendChild(fix);
+    }
+    main.appendChild(fields);
+
+    var timelineCard = el('section', 'card');
+    timelineCard.style.marginTop = '12px';
+    var timelineHead = el('div', 'queue-meta');
+    timelineHead.appendChild(el('h2', '', 'Activity'));
+    var refreshAudit = el('button', 'btn btn-quiet', 'Refresh activity');
+    refreshAudit.type = 'button';
+    refreshAudit.addEventListener('click', function () { reloadAudit(ticket.ID); });
+    timelineHead.appendChild(refreshAudit);
+    timelineCard.appendChild(timelineHead);
+    var audit = (state.detail && state.detail.ID === ticket.ID) ? state.audit : [];
+    if (state.detailLoading && (!state.detail || state.detail.ID !== ticket.ID)) {
+      timelineCard.appendChild(el('p', 'lede', 'Loading activity…'));
+    } else if (!audit.length) {
+      timelineCard.appendChild(el('p', 'lede', 'No audit entries for this ticket yet.'));
+    } else {
+      var list = el('ol', 'timeline');
+      audit.forEach(function (entry) {
+        var li = el('li');
+        var rail = el('div', 'rail');
+        rail.appendChild(el('span'));
+        var body = el('div');
+        body.appendChild(el('div', 'tl-title', ACTION_LABEL[entry.Action] || entry.Action || 'Update'));
+        body.appendChild(el('div', 'tl-meta', (entry.Actor || 'unknown') + ' · ' + (formatWhen(entry.Timestamp))));
+        if (entry.Details) body.appendChild(el('div', '', entry.Details));
+        li.appendChild(rail);
+        li.appendChild(body);
+        list.appendChild(li);
+      });
+      timelineCard.appendChild(list);
+    }
+    main.appendChild(timelineCard);
+
+    grid.appendChild(main);
+    grid.appendChild(actionCard(ticket));
+    return grid;
+  }
+
+  function actionCard(ticket) {
+    var aside = el('aside', 'card actions sticky');
+    aside.setAttribute('aria-label', 'Ticket actions');
+    aside.appendChild(el('h2', '', 'Actions'));
+    var assign = el('form', 'inline');
+    assign.noValidate = true;
+    assign.appendChild(el('label', '', 'Assignee'));
+    var label = assign.querySelector('label');
+    label.setAttribute('for', 'assignee-input');
+    label.style.display = 'block';
+    label.style.fontWeight = '500';
+    label.style.marginBottom = '6px';
+    var input = el('input');
+    input.id = 'assignee-input';
+    input.type = 'email';
+    input.placeholder = 'name@company.com';
+    input.autocomplete = 'email';
+    input.value = state.assigneeDraftTicket === ticket.ID && state.assigneeDraft != null
+      ? state.assigneeDraft
+      : (ticket.Assignee || '');
+    input.addEventListener('input', function () {
+      state.assigneeDraft = input.value;
+      state.assigneeDraftTicket = ticket.ID;
+    });
+    assign.appendChild(input);
+    assign.appendChild(el('p', 'hint', 'Assigning also moves the ticket to In progress.'));
+    var assignBtn = el('button', 'btn btn-primary', ticket.Assignee ? 'Reassign' : 'Assign');
+    assignBtn.type = 'submit';
+    assign.appendChild(assignBtn);
+    assign.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var email = input.value.trim();
+      if (!/^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/.test(email)) {
+        toast('Enter a valid assignee email.', 'error');
+        input.focus();
+        return;
+      }
+      assignBtn.disabled = true;
+      runServer('assignTicketFromForm', [ticket.ID, email]).then(function (payload) {
+        assignBtn.disabled = false;
+        if (!payload || payload.ok === false) {
+          toast((payload && payload.error) || 'Could not assign the ticket.', 'error');
+          return;
+        }
+        state.detail = payload.ticket;
+        state.assigneeDraft = payload.ticket.Assignee;
+        upsertTicket(payload.ticket);
+        toast('Assigned to ' + payload.ticket.Assignee, 'success');
+        reloadAudit(ticket.ID);
+        renderDetail();
+      }, function (err) {
+        assignBtn.disabled = false;
+        toast(err.message, 'error');
+      });
+    });
+    aside.appendChild(assign);
+
+    var statusWrap = el('div', 'inline');
+    var statusLabel = el('label', '', 'Status');
+    statusLabel.setAttribute('for', 'status-input');
+    statusLabel.style.display = 'block';
+    statusLabel.style.fontWeight = '500';
+    statusLabel.style.marginBottom = '6px';
+    statusWrap.appendChild(statusLabel);
+    var select = el('select');
+    select.id = 'status-input';
+    (state.config.statuses || FALLBACK_CONFIG.statuses).forEach(function (status) {
+      var opt = el('option', '', STATUS_LABEL[status] || status);
+      opt.value = status;
+      if (status === ticket.Status) opt.selected = true;
+      select.appendChild(opt);
+    });
+    statusWrap.appendChild(select);
+    var save = el('button', 'btn', 'Update status');
+    save.type = 'button';
+    save.style.marginTop = '8px';
+    save.addEventListener('click', function () { changeStatus(ticket.ID, select.value, save); });
+    statusWrap.appendChild(save);
+    aside.appendChild(statusWrap);
+
+    var stack = el('div', 'stack');
+    if (ticket.Status === 'OPEN' || ticket.Status === 'IN_PROGRESS') {
+      stack.appendChild(statusButton('Resolve', 'btn btn-tonal', ticket.ID, 'RESOLVED'));
+      stack.appendChild(closeButton(ticket.ID));
+    } else if (ticket.Status === 'RESOLVED') {
+      stack.appendChild(closeButton(ticket.ID));
+      stack.appendChild(statusButton('Reopen', 'btn', ticket.ID, 'OPEN'));
+    } else if (ticket.Status === 'CLOSED') {
+      stack.appendChild(statusButton('Reopen', 'btn btn-primary', ticket.ID, 'OPEN'));
+    }
+    var suggest = el('button', 'btn', 'Suggest fix');
+    suggest.type = 'button';
+    suggest.addEventListener('click', function () {
+      suggest.disabled = true;
+      suggest.textContent = 'Asking Gemini…';
+      runServer('suggestFixForTicket', [ticket.ID]).then(function (payload) {
+        suggest.disabled = false;
+        suggest.textContent = 'Suggest fix';
+        if (!payload || payload.ok === false) {
+          toast((payload && payload.error) || 'Gemini could not draft a fix.', 'error');
+          return;
+        }
+        state.suggestions[ticket.ID] = payload.suggestion || '';
+        toast('Suggestion ready', 'success');
+        reloadAudit(ticket.ID);
+        renderDetail();
+      }, function (err) {
+        suggest.disabled = false;
+        suggest.textContent = 'Suggest fix';
+        toast(err.message, 'error');
+      });
+    });
+    stack.appendChild(suggest);
+    aside.appendChild(stack);
+    return aside;
+  }
+
+  function statusButton(label, className, id, status) {
+    var button = el('button', className, label);
+    button.type = 'button';
+    button.addEventListener('click', function () { changeStatus(id, status, button); });
+    return button;
+  }
+
+  function closeButton(id) {
+    var button = el('button', 'btn btn-danger', 'Close');
+    button.type = 'button';
+    button.addEventListener('click', function () {
+      if (button.getAttribute('data-armed') !== '1') {
+        button.setAttribute('data-armed', '1');
+        button.textContent = 'Confirm close';
+        return;
+      }
+      changeStatus(id, 'CLOSED', button);
+    });
+    return button;
+  }
+
+  function changeStatus(id, status, button) {
+    if (button) button.disabled = true;
+    runServer('updateTicketStatus', [id, status]).then(function (payload) {
+      if (button) button.disabled = false;
+      if (!payload || payload.ok === false) {
+        toast((payload && payload.error) || 'Could not update status.', 'error');
+        return;
+      }
+      state.detail = payload.ticket;
+      upsertTicket(payload.ticket);
+      toast('Status set to ' + (STATUS_LABEL[payload.ticket.Status] || payload.ticket.Status), 'success');
+      reloadAudit(id);
+      renderDetail();
+    }, function (err) {
+      if (button) button.disabled = false;
+      toast(err.message, 'error');
+    });
+  }
+
+  function bind() {
+    $('refresh-btn').addEventListener('click', function () {
+      refreshDashboard();
+      if (state.route.page === 'detail' && state.route.id) loadDetail(state.route.id);
+    });
+    $('qa-register').addEventListener('click', function () { navigate('register'); });
+    $('qa-overdue').addEventListener('click', function () { navigate('monitor', '', { reset: true, overdue: true }); });
+    $('qa-queue').addEventListener('click', function () { navigate('monitor', '', { reset: true }); });
+    $('empty-register').addEventListener('click', function () { navigate('register'); });
+    $('empty-retry').addEventListener('click', refreshDashboard);
+    $('register-form').addEventListener('submit', submitRegister);
+    $('register-form').addEventListener('input', function (event) {
+      var field = event.target.closest ? event.target.closest('.field') : null;
+      if (!field) return;
+      field.classList.remove('is-invalid');
+      var error = field.querySelector('.field-error');
+      if (error) { error.hidden = true; error.textContent = ''; }
+    });
+    $('register-reset').addEventListener('click', function () { applyFormErrors([]); });
+    var filterTimer = null;
+    function onFilters() {
+      clearTimeout(filterTimer);
+      filterTimer = setTimeout(function () {
+        state.page = 1;
+        if (state.route.page === 'monitor') renderMonitor();
+      }, 60);
+    }
+    $('queue-filters').addEventListener('submit', function (event) { event.preventDefault(); });
+    $('queue-filters').addEventListener('input', onFilters);
+    $('queue-filters').addEventListener('change', onFilters);
+    $('f-from').addEventListener('change', onFilters);
+    $('f-to').addEventListener('change', onFilters);
+    $('f-overdue').addEventListener('change', onFilters);
+    $('clear-filters').addEventListener('click', function () {
+      resetFilters();
+      renderMonitor();
+    });
+    $('page-size').addEventListener('change', function () {
+      state.page = 1;
+      renderMonitor();
+    });
+    $('queue-table').addEventListener('click', function (event) {
+      var button = event.target.closest ? event.target.closest('button[data-sort]') : null;
+      if (!button) return;
+      var key = button.getAttribute('data-sort');
+      if (state.sortKey === key) state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
+      else {
+        state.sortKey = key;
+        state.sortDir = (key === 'Updated' || key === 'Created' || key === 'SLA_Due') ? 'desc' : 'asc';
+      }
+      state.page = 1;
+      renderMonitor();
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+      var tag = event.target && event.target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (event.target && event.target.isContentEditable)) return;
+      if (state.route.page !== 'monitor') return;
+      event.preventDefault();
+      $('q').focus();
+    });
+    window.addEventListener('hashchange', function () {
+      state.didNav = true;
+      applyRoute(routeFromHash() || { page: 'home', id: '' });
+    });
+  }
+
+  function installSampleStub() {
+    if (isGoogleHost()) return;
+    var params;
+    try { params = new URLSearchParams(location.search); } catch (e) { return; }
+    if (params.get('sample') !== '1') return;
+    var seq = 300;
+    var audits = {};
+    function shift(hours) { return new Date(Date.now() + hours * 3600000).toISOString(); }
+    function decorate(ticket) {
+      var now = Date.now();
+      var active = ticket.Status === 'OPEN' || ticket.Status === 'IN_PROGRESS';
+      var due = Date.parse(ticket.SLA_Due);
+      ticket.slaOverdue = !!(active && !isNaN(due) && due < now);
+      var updated = Date.parse(ticket.Updated);
+      var resolved = ticket.Status === 'RESOLVED' || ticket.Status === 'CLOSED';
+      ticket.resolvedRecent = !!(resolved && !isNaN(updated) && updated <= now && (now - updated) <= 7 * 86400000);
+      return ticket;
+    }
+    var tickets = [
+      decorate({ ID: 'INC-000241', Status: 'OPEN', Priority: 'P1', Category: 'Network', Requester: 'priya@example.com', Assignee: '', Title: 'Campus VPN down for finance', Description: 'Finance cannot reach the ERP over VPN since 8am.', GeminiSummary: 'Finance VPN path is down and blocking ERP.', Created: shift(-30), Updated: shift(-2), SLA_Due: shift(-6) }),
+      decorate({ ID: 'INC-000242', Status: 'IN_PROGRESS', Priority: 'P2', Category: 'Software', Requester: 'jordan@example.com', Assignee: 'alex@example.com', Title: 'Excel add-in crashes on launch', Description: 'The forecasting add-in closes Excel immediately after login.', GeminiSummary: 'Forecasting add-in crashes Excel at startup.', Created: shift(-20), Updated: shift(-3), SLA_Due: shift(5) }),
+      decorate({ ID: 'INC-000243', Status: 'OPEN', Priority: 'P3', Category: 'Hardware', Requester: 'sam@example.com', Assignee: '', Title: 'Docking station not detected', Description: 'The USB-C dock on desk 14B stopped driving the monitors.', GeminiSummary: 'Desk dock no longer outputs to the monitors.', Created: shift(-10), Updated: shift(-10), SLA_Due: shift(14) }),
+      decorate({ ID: 'INC-000244', Status: 'RESOLVED', Priority: 'P3', Category: 'Access', Requester: 'mina@example.com', Assignee: 'alex@example.com', Title: 'Shared mailbox permission', Description: 'Need send-as on the support mailbox for the night shift.', GeminiSummary: 'Grant send-as on the support mailbox.', Created: shift(-80), Updated: shift(-26), SLA_Due: shift(-50) }),
+      decorate({ ID: 'INC-000245', Status: 'CLOSED', Priority: 'P4', Category: 'Other', Requester: 'ravi@example.com', Assignee: 'casey@example.com', Title: 'Keyboard request', Description: 'Replacement keyboard for a worn laptop.', GeminiSummary: 'Order a replacement keyboard.', Created: shift(-600), Updated: shift(-480), SLA_Due: shift(-520) }),
+      decorate({ ID: 'INC-000246', Status: 'IN_PROGRESS', Priority: 'P1', Category: 'Access', Requester: 'noah@example.com', Assignee: 'casey@example.com', Title: 'Okta lockout for an executive', Description: 'Repeated lockouts before the board call. MFA push never arrives.', GeminiSummary: 'Executive Okta lockout ahead of a board call.', Created: shift(-8), Updated: shift(-1), SLA_Due: shift(-3) }),
+      decorate({ ID: 'INC-000247', Status: 'OPEN', Priority: 'P4', Category: 'Software', Requester: 'lia@example.com', Assignee: '', Title: 'Figma license request', Description: 'New designer starts Monday and needs a full Figma seat.', GeminiSummary: 'Provision a Figma seat before Monday.', Created: shift(-5), Updated: shift(-5), SLA_Due: shift(60) }),
+      decorate({ ID: 'INC-000248', Status: 'RESOLVED', Priority: 'P2', Category: 'Network', Requester: 'owen@example.com', Assignee: 'alex@example.com', Title: 'Wi-Fi drops on floor 4', Description: 'Conference rooms on floor 4 drop every few minutes.', GeminiSummary: 'Floor 4 wireless is flapping.', Created: shift(-60), Updated: shift(-40), SLA_Due: shift(-48) })
+    ];
+    function log(id, action, actor, details) {
+      audits[id] = audits[id] || [];
+      audits[id].unshift({ Timestamp: new Date().toISOString(), Actor: actor || 'webapp', Action: action, TicketID: id, Details: details || '' });
+    }
+    log('INC-000241', 'CREATE', 'priya@example.com', 'priority=P1 cat=Network');
+    log('INC-000246', 'ASSIGN', 'casey@example.com', 'to=casey@example.com');
+    log('INC-000244', 'STATUS', 'alex@example.com', 'RESOLVED');
+
+    function respond(method, args) {
+      if (method === 'getDashboardData') {
+        return { tickets: tickets.map(decorate), generatedAt: new Date().toISOString(), config: FALLBACK_CONFIG };
+      }
+      if (method === 'createTicketFromForm') {
+        var form = args[0] || {};
+        var errors = clientErrors(form);
+        if (errors.length) return { ok: false, error: errors[0].message, errors: errors };
+        seq += 1;
+        var id = 'INC-' + ('000000' + seq).slice(-6);
+        var priority = form.priority || 'P3';
+        var hours = (FALLBACK_CONFIG.slaHours[priority] || 24);
+        var ticket = decorate({
+          ID: id,
+          Status: 'OPEN',
+          Priority: priority,
+          Category: form.category || 'Other',
+          Requester: (form.requesterEmail || 'you@example.com').trim(),
+          Assignee: '',
+          Title: form.title.trim(),
+          Description: form.description.trim(),
+          GeminiSummary: form.description.trim().slice(0, 80),
+          Created: new Date().toISOString(),
+          Updated: new Date().toISOString(),
+          SLA_Due: shift(hours)
+        });
+        tickets.unshift(ticket);
+        log(id, 'CREATE', ticket.Requester, 'sample');
+        return {
+          ok: true,
+          ticket: ticket,
+          classification: {
+            priority: ticket.Priority,
+            category: ticket.Category,
+            summary: ticket.GeminiSummary,
+            prioritySource: form.priority ? 'operator' : 'gemini',
+            categorySource: form.category ? 'operator' : 'gemini'
+          }
+        };
+      }
+      if (method === 'getTicketDetail' || method === 'listAuditForTicket') {
+        var wanted = String(args[0] || '').toUpperCase();
+        var found = null;
+        tickets.forEach(function (ticket) { if (ticket.ID === wanted) found = ticket; });
+        if (method === 'listAuditForTicket') {
+          if (!found) return { ok: false, error: 'Ticket not found: ' + wanted, entries: [] };
+          return { ok: true, entries: audits[wanted] || [] };
+        }
+        if (!found) return { ok: false, error: 'Ticket not found: ' + wanted };
+        return { ok: true, ticket: decorate(found), audit: audits[wanted] || [], config: FALLBACK_CONFIG };
+      }
+      if (method === 'updateTicketStatus') {
+        var statusId = String(args[0] || '').toUpperCase();
+        var next = args[1];
+        var statusTicket = null;
+        tickets.forEach(function (ticket) { if (ticket.ID === statusId) statusTicket = ticket; });
+        if (!statusTicket) return { ok: false, error: 'Ticket not found: ' + statusId };
+        statusTicket.Status = next;
+        statusTicket.Updated = new Date().toISOString();
+        decorate(statusTicket);
+        log(statusId, 'STATUS', 'you@example.com', next);
+        return { ok: true, ticket: statusTicket };
+      }
+      if (method === 'assignTicketFromForm') {
+        var assignId = String(args[0] || '').toUpperCase();
+        var email = args[1];
+        var assignTicket = null;
+        tickets.forEach(function (ticket) { if (ticket.ID === assignId) assignTicket = ticket; });
+        if (!assignTicket) return { ok: false, error: 'Ticket not found: ' + assignId };
+        assignTicket.Assignee = email;
+        assignTicket.Status = 'IN_PROGRESS';
+        assignTicket.Updated = new Date().toISOString();
+        decorate(assignTicket);
+        log(assignId, 'ASSIGN', 'you@example.com', 'to=' + email);
+        return { ok: true, ticket: assignTicket };
+      }
+      if (method === 'suggestFixForTicket') {
+        var fixId = String(args[0] || '').toUpperCase();
+        log(fixId, 'SUGGEST', 'you@example.com', 'web console');
+        return { ok: true, suggestion: '1. Confirm the scope and who is blocked.\n2. Check the last known-good change.\n3. Apply the standard fix for this category.\n4. Ask the requester to retest.\n5. Resolve the ticket once they confirm.' };
+      }
+      return { ok: false, error: 'Unknown preview method.' };
+    }
+
+    window.google = window.google || {};
+    google.script = google.script || {};
+    google.script.run = {
+      withSuccessHandler: function (ok) {
+        var fail = function () {};
+        var api = {
+          withFailureHandler: function (fn) { fail = fn || fail; return api; }
+        };
+        ['getDashboardData', 'createTicketFromForm', 'getTicketDetail', 'updateTicketStatus', 'assignTicketFromForm', 'listAuditForTicket', 'suggestFixForTicket'].forEach(function (name) {
+          api[name] = function () {
+            var args = arguments;
+            setTimeout(function () {
+              try { ok(respond(name, args)); }
+              catch (err) { fail(err); }
+            }, 180);
+          };
+        });
+        return api;
+      }
+    };
+  }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    installSampleStub();
+    bind();
+    var route = resolveRoute();
+    var next = hashFor(route);
+    if (location.hash !== next) history.replaceState(null, '', next);
+    applyRoute(route);
+    refreshDashboard();
+  });
+})();
