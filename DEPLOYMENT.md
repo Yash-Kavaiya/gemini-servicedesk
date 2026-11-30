@@ -125,7 +125,7 @@ change `onMessage` / `onCardClick`.
 named `Dashboard.gs`: clasp drops extensions, so that name and `Dashboard.html`
 would both upload as the Apps Script file `src/Dashboard`.
 
-The console is four pages in a Google Workspace / Cloud Console theme:
+The console is four pages built with Google Material Design 3 (Google Sans / Roboto, Material Symbols, light and dark themes):
 
 | Page | Query | Hash |
 |---|---|---|
@@ -165,11 +165,11 @@ The current deployment is live:
 
 https://script.google.com/macros/s/AKfycbx6JQth5FhkDHbJE7t_QpoNJCq4okZNSRUt5Y_o22JuA2dcHHfkYcChyvCgQfEzk9KlZg/exec
 
-Deep links: `#register` (new ticket), `#monitor` (queue table), `#dashboard` (KPIs and charts).
+Deep links: `#dashboard` (KPIs and charts), `#register` (new ticket), `#monitor` (queue), `#ticket/INC-000123` (one ticket).
 
-Open Home, file a ticket on Register, filter the Queue, and open a row for Ticket detail. Use **Refresh** after new Chat tickets land. A new deployment gets a new `/exec` URL; update this section and the README links when you replace it. Chart.js and Mermaid load from jsDelivr; if that CDN is blocked, KPI cards, the register form, the queue table, and the architecture fallback still render.
+Open Home, file a ticket on Register, filter the Queue, and open a row for Ticket detail. Use **Refresh** after new Chat tickets land. A new deployment gets a new `/exec` URL; update this section and the README links when you replace it. Chart.js loads from jsDelivr; if that CDN is blocked, the KPI tiles, register form, queue, and ticket pages still work and each chart shows a short fallback message.
 
-To click through the four pages without a deployment, assemble the template (replace the two `include()` calls and the boot JSON) and open the result on localhost with `?sample=1`. That stub is disabled on `script.google.com` and `googleusercontent.com`.
+To click through the four pages with demo data (78 sample tickets, every server call stubbed, nothing touches the sheet) without a deployment, assemble the template (inline the two `include()` calls and replace the boot JSON with `{"page":"home","ticketId":""}`) and open it on localhost; demo mode then turns on automatically because `google.script.run` is missing.
 
 ---
 
