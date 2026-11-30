@@ -1,41 +1,35 @@
+/* ==========================================================================
+   Gemini Service Desk — console client.
+   Included inside <script> by src/Dashboard.html.
+   Server API (DashboardApi.gs): getDashboardData, createTicketFromForm,
+   getTicketDetail, updateTicketStatus, assignTicketFromForm,
+   listAuditForTicket, suggestFixForTicket.
+   Every value from the sheet is escaped with esc() before it reaches innerHTML.
+   ========================================================================== */
 (function () {
-  var STATUS_LABEL = {
-    OPEN: 'Open',
-    IN_PROGRESS: 'In progress',
-    RESOLVED: 'Resolved',
-    CLOSED: 'Closed'
-  };
-  var PRIORITY_LABEL = {
-    P1: 'P1 · Critical',
-    P2: 'P2 · High',
-    P3: 'P3 · Normal',
-    P4: 'P4 · Low'
-  };
-  var STATUS_RANK = { OPEN: 1, IN_PROGRESS: 2, RESOLVED: 3, CLOSED: 4 };
+  'use strict';
+
+  var DAY = 86400000;
+  var HOUR = 3600000;
+  var STATUS_LABEL = { OPEN: 'Open', IN_PROGRESS: 'In progress', RESOLVED: 'Resolved', CLOSED: 'Closed' };
+  var STATUS_ICON = { OPEN: 'radio_button_unchecked', IN_PROGRESS: 'pending', RESOLVED: 'check_circle', CLOSED: 'lock' };
+  var PRIORITY_LABEL = { P1: 'Critical', P2: 'High', P3: 'Normal', P4: 'Low' };
   var PRIORITY_RANK = { P1: 1, P2: 2, P3: 3, P4: 4 };
-  var ACTION_LABEL = {
-    CREATE: 'Filed the ticket',
-    ASSIGN: 'Assigned the ticket',
-    STATUS: 'Changed status',
-    OVERRIDE: 'Adjusted classification',
-    SUGGEST: 'Asked Gemini for a fix',
-    ERROR: 'Recorded an error'
+  var STATUS_RANK = { OPEN: 1, IN_PROGRESS: 2, RESOLVED: 3, CLOSED: 4 };
+  var CATEGORY_ICON = { Hardware: 'computer', Software: 'apps', Network: 'wifi', Access: 'key', Other: 'category' };
+  var ACTION_META = {
+    CREATE: { icon: 'add', label: 'Ticket filed' },
+    ASSIGN: { icon: 'person_add', label: 'Assigned' },
+    STATUS: { icon: 'swap_horiz', label: 'Status changed' },
+    OVERRIDE: { icon: 'tune', label: 'Classification adjusted' },
+    SUGGEST: { icon: 'auto_awesome', label: 'Gemini suggested a fix' },
+    ERROR: { icon: 'error', label: 'Error recorded' }
   };
-  var CHART_COLORS = {
-    P1: '#ea4335',
-    P2: '#fa7b17',
-    P3: '#1a73e8',
-    P4: '#5f6368',
-    OPEN: '#1a73e8',
-    IN_PROGRESS: '#fbbc04',
-    RESOLVED: '#34a853',
-    CLOSED: '#5f6368',
-    Hardware: '#1a73e8',
-    Software: '#34a853',
-    Network: '#fbbc04',
-    Access: '#a142f4',
-    Other: '#24c1e0'
-  };
+  /* Google four-colour order for categorical data, then extended accents. */
+  var SERIES = ['#4285F4', '#EA4335', '#FBBC04', '#34A853', '#A142F4', '#24C1E0', '#FA7B17', '#F538A0'];
+  var PRIORITY_COLOR = { P1: '#EA4335', P2: '#FA7B17', P3: '#4285F4', P4: '#9AA0A6' };
+  var STATUS_COLOR = { OPEN: '#4285F4', IN_PROGRESS: '#FBBC04', RESOLVED: '#34A853', CLOSED: '#9AA0A6' };
+  var AVATAR_COLORS = ['#1A73E8', '#D93025', '#E37400', '#1E8E3E', '#9334E6', '#007B83', '#C5221F', '#185ABC'];
   var FALLBACK_CONFIG = {
     statuses: ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'],
     priorities: ['P1', 'P2', 'P3', 'P4'],
@@ -45,6 +39,7 @@
     resolvedWindowDays: 7,
     slaHours: { P1: 4, P2: 8, P3: 24, P4: 72 }
   };
+  var AUTO_REFRESH_MS = 120000;
 
   var state = {
     tickets: [],
@@ -52,1634 +47,1661 @@
     generatedAt: '',
     loadError: '',
     loaded: false,
-    loading: true,
+    demo: false,
     route: { page: 'home', id: '' },
     lastTicketId: '',
-    didNav: false,
-    sortKey: 'Updated',
-    sortDir: 'desc',
-    page: 1,
-    preset: null,
+    rangeDays: 7,
     charts: {},
-    mermaidDone: false,
+    queue: {
+      q: '', statuses: [], priorities: [], category: '', assignee: '', overdue: false,
+      from: '', to: '', sortKey: 'Updated', sortDir: 'desc', page: 1, pageSize: 25, dense: false
+    },
+    queueBuilt: false,
     detail: null,
     audit: [],
     detailError: '',
     detailLoading: false,
-    suggestions: {},
-    assigneeDraft: null,
-    assigneeDraftTicket: ''
+    suggestion: {},
+    suggestLoading: '',
+    lastCreated: null,
+    busy: 0
   };
 
+  /* ---------------------------------------------------------------- utils */
   function $(id) { return document.getElementById(id); }
+  function esc(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function icon(name, cls) { return '<span class="icon' + (cls ? ' ' + cls : '') + '" aria-hidden="true">' + name + '</span>'; }
+  function cfg() { return state.config || FALLBACK_CONFIG; }
+  function isActive(t) { return cfg().activeStatuses.indexOf(t.Status) !== -1; }
+  function isResolved(t) { return cfg().resolvedStatuses.indexOf(t.Status) !== -1; }
+  function ms(iso) { var v = Date.parse(iso || ''); return isNaN(v) ? NaN : v; }
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function pct(n, d) { return d ? Math.round((n / d) * 100) : 0; }
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
+  function startOfDay(t) { var d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); }
+  function dayKey(t) {
+    var d = new Date(t);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function debounce(fn, wait) {
+    var timer = null;
+    return function () {
+      var args = arguments, self = this;
+      clearTimeout(timer);
+      timer = setTimeout(function () { fn.apply(self, args); }, wait);
+    };
+  }
+  function median(values) {
+    if (!values.length) return NaN;
+    var s = values.slice().sort(function (a, b) { return a - b; });
+    var mid = Math.floor(s.length / 2);
+    return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+  }
+  function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+  function isDark() { return document.documentElement.getAttribute('data-theme') === 'dark'; }
 
-  function el(tag, className, text) {
-    var node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text != null) node.textContent = text;
-    return node;
+  var rtf = (window.Intl && Intl.RelativeTimeFormat) ? new Intl.RelativeTimeFormat('en', { numeric: 'auto' }) : null;
+  function fmtRel(iso) {
+    var t = ms(iso);
+    if (isNaN(t)) return iso ? String(iso) : '—';
+    var diff = t - Date.now();
+    var abs = Math.abs(diff);
+    if (!rtf) return fmtDate(iso);
+    if (abs < 60000) return 'just now';
+    if (abs < HOUR) return rtf.format(Math.round(diff / 60000), 'minute');
+    if (abs < DAY) return rtf.format(Math.round(diff / HOUR), 'hour');
+    if (abs < 30 * DAY) return rtf.format(Math.round(diff / DAY), 'day');
+    return fmtDate(iso);
+  }
+  function fmtDate(iso, withTime) {
+    var t = ms(iso);
+    if (isNaN(t)) return iso ? String(iso) : '—';
+    var opts = { month: 'short', day: 'numeric' };
+    if (new Date(t).getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
+    if (withTime) { opts.hour = 'numeric'; opts.minute = '2-digit'; }
+    return new Date(t).toLocaleString(undefined, opts);
+  }
+  function fmtDur(d) {
+    if (!isFinite(d)) return '—';
+    d = Math.abs(d);
+    if (d < HOUR) return Math.max(1, Math.round(d / 60000)) + 'm';
+    var mins = Math.round(d / 60000);
+    if (mins < 24 * 60) {
+      var h = Math.floor(mins / 60), m = mins % 60;
+      return h + 'h' + (m && h < 10 ? ' ' + m + 'm' : '');
+    }
+    var hrs = Math.round(d / HOUR);
+    var days = Math.floor(hrs / 24), hours = hrs % 24;
+    return days + 'd' + (hours && days < 10 ? ' ' + hours + 'h' : '');
+  }
+  function fmtHours(d) {
+    if (!isFinite(d)) return { v: '—', u: '' };
+    if (d < DAY) return { v: (d / HOUR).toFixed(d < 10 * HOUR ? 1 : 0), u: 'h' };
+    return { v: (d / DAY).toFixed(1), u: 'd' };
+  }
+  function nameOf(email) {
+    var s = String(email || '').trim();
+    if (!s) return '';
+    var local = s.split('@')[0].replace(/[._-]+/g, ' ').trim();
+    return local.replace(/\b\w/g, function (c) { return c.toUpperCase(); }) || s;
+  }
+  function initials(email) {
+    var n = nameOf(email);
+    if (!n) return '?';
+    var parts = n.split(/\s+/);
+    return ((parts[0] || '')[0] + ((parts[1] || '')[0] || '')).toUpperCase();
+  }
+  function avatar(email, size) {
+    if (!email) return '<span class="avatar ghost ' + (size || 'sm') + '" aria-hidden="true">' + icon('person') + '</span>';
+    var h = 0;
+    for (var i = 0; i < email.length; i++) h = (h * 31 + email.charCodeAt(i)) >>> 0;
+    return '<span class="avatar ' + (size || 'sm') + '" aria-hidden="true" style="background:' + AVATAR_COLORS[h % AVATAR_COLORS.length] + '">' + esc(initials(email)) + '</span>';
   }
 
-  function clear(node) {
-    while (node.firstChild) node.removeChild(node.firstChild);
+  /* --------------------------------------------------------------- SLA */
+  function slaInfo(t, now) {
+    now = now || Date.now();
+    var due = ms(t.SLA_Due);
+    var created = ms(t.Created);
+    var hours = (cfg().slaHours || {})[t.Priority] || 24;
+    var total = (!isNaN(due) && !isNaN(created) && due > created) ? due - created : hours * HOUR;
+    if (isNaN(due)) return { kind: 'none', label: 'No SLA', pct: 0 };
+    if (isResolved(t)) {
+      var upd = ms(t.Updated);
+      var met = isNaN(upd) ? true : upd <= due;
+      return { kind: 'done', met: met, label: met ? 'SLA met' : 'SLA missed', pct: 1, total: total };
+    }
+    var remaining = due - now;
+    var elapsedPct = isNaN(created) ? 0 : clamp((now - created) / total, 0, 1);
+    if (remaining < 0) return { kind: 'breached', label: 'Overdue ' + fmtDur(remaining), pct: 1, remaining: remaining, total: total };
+    if (remaining <= total * 0.25) return { kind: 'risk', label: 'Due in ' + fmtDur(remaining), pct: elapsedPct, remaining: remaining, total: total };
+    return { kind: 'ok', label: 'Due in ' + fmtDur(remaining), pct: elapsedPct, remaining: remaining, total: total };
+  }
+  function slaPill(t) {
+    var s = slaInfo(t);
+    if (s.kind === 'none') return '<span class="pill outline">No SLA</span>';
+    if (s.kind === 'done') {
+      return '<span class="pill sla-done">' + icon(s.met ? 'verified' : 'history_toggle_off') + esc(s.label) + '</span>';
+    }
+    var ic = s.kind === 'breached' ? 'running_with_errors' : (s.kind === 'risk' ? 'timer' : 'schedule');
+    var cls = s.kind === 'breached' ? 'sla-breached' : (s.kind === 'risk' ? 'sla-risk' : 'sla-ok');
+    return '<span class="pill ' + cls + '">' + icon(ic) + esc(s.label) + '</span>';
+  }
+  function statusPill(status) {
+    var label = STATUS_LABEL[status] || status || 'Unknown';
+    return '<span class="pill st-' + esc(status) + '">' + icon(STATUS_ICON[status] || 'help') + esc(label) + '</span>';
+  }
+  function priorityPill(p, long) {
+    if (!p) return '<span class="pill outline">—</span>';
+    return '<span class="pill pr-' + esc(p) + '"><span class="pdot ' + esc(p) + '"></span>' + esc(p) + (long && PRIORITY_LABEL[p] ? ' · ' + esc(PRIORITY_LABEL[p]) : '') + '</span>';
+  }
+  function categoryLabel(c) {
+    if (!c) return '<span class="muted">—</span>';
+    return '<span class="nowrap" style="display:inline-flex;align-items:center;gap:6px">' + icon(CATEGORY_ICON[c] || 'label', '') + esc(c) + '</span>';
   }
 
-  function isGoogleHost() {
-    var host = (location.hostname || '').toLowerCase();
-    return host.indexOf('google.com') !== -1 || host.indexOf('googleusercontent.com') !== -1;
+  /* ------------------------------------------------------------ metrics */
+  function computeMetrics(tickets, days) {
+    var now = Date.now();
+    var curStart = startOfDay(now) - (days - 1) * DAY;
+    var prevStart = curStart - days * DAY;
+    var priorities = cfg().priorities;
+    var m = {
+      days: days, curStart: curStart,
+      total: tickets.length,
+      active: [], open: 0, inProgress: 0, breached: [], risk: [], p1Active: 0, unassigned: [],
+      createdCur: 0, createdPrev: 0, resolvedCur: [], resolvedPrev: [],
+      createdByDay: [], resolvedByDay: [], dayLabels: [],
+      byStatus: {}, byCategory: {}, activeByPriority: {}, slaByPriority: {},
+      workload: {}, heat: [], heatMax: 0, ages: []
+    };
+    for (var d = 0; d < days; d++) {
+      m.createdByDay.push(0); m.resolvedByDay.push(0);
+      m.dayLabels.push(new Date(curStart + d * DAY).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }));
+    }
+    for (var w = 0; w < 7; w++) { m.heat.push([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); }
+    priorities.forEach(function (p) { m.activeByPriority[p] = 0; m.slaByPriority[p] = { ok: 0, risk: 0, breach: 0 }; });
+    cfg().statuses.forEach(function (s) { m.byStatus[s] = 0; });
+    cfg().categories.forEach(function (c) { m.byCategory[c] = 0; });
+
+    tickets.forEach(function (t) {
+      var created = ms(t.Created);
+      var updated = ms(t.Updated);
+      m.byStatus[t.Status] = (m.byStatus[t.Status] || 0) + 1;
+      if (!isNaN(created)) {
+        if (created >= curStart && created <= now) {
+          m.createdCur++;
+          var idx = Math.floor((startOfDay(created) - curStart) / DAY);
+          if (idx >= 0 && idx < days) m.createdByDay[idx]++;
+          if (t.Category) m.byCategory[t.Category] = (m.byCategory[t.Category] || 0) + 1;
+          var dt = new Date(created);
+          var wd = (dt.getDay() + 6) % 7;
+          var bucket = Math.floor(dt.getHours() / 2);
+          m.heat[wd][bucket]++;
+          if (m.heat[wd][bucket] > m.heatMax) m.heatMax = m.heat[wd][bucket];
+        } else if (created >= prevStart && created < curStart) {
+          m.createdPrev++;
+        }
+      }
+      if (isResolved(t) && !isNaN(updated)) {
+        if (updated >= curStart && updated <= now) {
+          m.resolvedCur.push(t);
+          var ridx = Math.floor((startOfDay(updated) - curStart) / DAY);
+          if (ridx >= 0 && ridx < days) m.resolvedByDay[ridx]++;
+        } else if (updated >= prevStart && updated < curStart) {
+          m.resolvedPrev.push(t);
+        }
+      }
+      if (isActive(t)) {
+        m.active.push(t);
+        if (t.Status === 'OPEN') m.open++; else m.inProgress++;
+        if (t.Priority === 'P1') m.p1Active++;
+        if (!t.Assignee) m.unassigned.push(t);
+        if (m.activeByPriority[t.Priority] != null) m.activeByPriority[t.Priority]++;
+        var s = slaInfo(t, now);
+        if (s.kind === 'breached') m.breached.push(t);
+        if (s.kind === 'risk') m.risk.push(t);
+        if (m.slaByPriority[t.Priority]) {
+          m.slaByPriority[t.Priority][s.kind === 'breached' ? 'breach' : (s.kind === 'risk' ? 'risk' : 'ok')]++;
+        }
+        if (!isNaN(created)) m.ages.push(now - created);
+        var key = t.Assignee || '';
+        var row = m.workload[key] || (m.workload[key] = { email: key, active: 0, urgent: 0, breached: 0, oldest: Infinity });
+        row.active++;
+        if (t.Priority === 'P1' || t.Priority === 'P2') row.urgent++;
+        if (s.kind === 'breached') row.breached++;
+        if (!isNaN(created) && created < row.oldest) row.oldest = created;
+      }
+    });
+
+    function compliance(list) {
+      var withDue = list.filter(function (t) { return !isNaN(ms(t.SLA_Due)); });
+      if (!withDue.length) return NaN;
+      var met = withDue.filter(function (t) { return ms(t.Updated) <= ms(t.SLA_Due); }).length;
+      return (met / withDue.length) * 100;
+    }
+    function ttr(list) {
+      return median(list.map(function (t) { return ms(t.Updated) - ms(t.Created); }).filter(function (v) { return isFinite(v) && v >= 0; }));
+    }
+    m.complianceCur = compliance(m.resolvedCur);
+    m.compliancePrev = compliance(m.resolvedPrev);
+    m.ttrCur = ttr(m.resolvedCur);
+    m.ttrPrev = ttr(m.resolvedPrev);
+    m.avgAge = m.ages.length ? m.ages.reduce(function (a, b) { return a + b; }, 0) / m.ages.length : NaN;
+    m.attention = m.active.slice().sort(function (a, b) {
+      var da = ms(a.SLA_Due), db = ms(b.SLA_Due);
+      if (isNaN(da)) da = Infinity; if (isNaN(db)) db = Infinity;
+      return da - db || (PRIORITY_RANK[a.Priority] || 9) - (PRIORITY_RANK[b.Priority] || 9);
+    }).slice(0, 6);
+    m.recent = tickets.slice().sort(function (a, b) { return (ms(b.Updated) || 0) - (ms(a.Updated) || 0); }).slice(0, 7);
+    m.workloadRows = Object.keys(m.workload).map(function (k) { return m.workload[k]; })
+      .sort(function (a, b) { return b.active - a.active || b.breached - a.breached; });
+    return m;
   }
 
+  function deltaChip(cur, prev, opts) {
+    opts = opts || {};
+    if (!isFinite(cur) || !isFinite(prev)) return '<span class="delta flat">No prior data</span>';
+    var diff = cur - prev;
+    var text;
+    if (opts.points) text = (diff > 0 ? '+' : '') + Math.round(diff) + ' pts';
+    else if (opts.duration) text = (diff > 0 ? '+' : '−') + fmtDur(diff);
+    else if (prev === 0) text = (diff > 0 ? '+' : '') + diff;
+    else text = (diff > 0 ? '+' : '') + Math.round((diff / prev) * 100) + '%';
+    if (Math.abs(diff) < 1e-9) return '<span class="delta flat">No change</span>';
+    var up = diff > 0;
+    var good = opts.higherIsBetter ? up : !up;
+    return '<span class="delta ' + (good ? 'good' : 'bad') + '" title="vs previous ' + state.rangeDays + ' days">' +
+      icon(up ? 'arrow_upward' : 'arrow_downward') + esc(text) + '</span>';
+  }
+
+  function sparkline(values, color) {
+    if (!values || values.length < 2) return '';
+    var w = 84, h = 28, pad = 2;
+    var max = Math.max.apply(null, values.concat([1]));
+    var step = (w - pad * 2) / (values.length - 1);
+    var pts = values.map(function (v, i) { return [pad + i * step, h - pad - (v / max) * (h - pad * 2)]; });
+    var line = pts.map(function (p, i) { return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join(' ');
+    var area = line + ' L' + pts[pts.length - 1][0].toFixed(1) + ' ' + h + ' L' + pad + ' ' + h + ' Z';
+    return '<svg class="spark" viewBox="0 0 ' + w + ' ' + h + '" aria-hidden="true">' +
+      '<path class="area" d="' + area + '" fill="' + color + '"/>' +
+      '<path class="line" d="' + line + '" stroke="' + color + '"/></svg>';
+  }
+
+  /* ------------------------------------------------------------ server */
+  function setBusy(on) {
+    state.busy = Math.max(0, state.busy + (on ? 1 : -1));
+    var busy = state.busy > 0;
+    $('loadbar').classList.toggle('on', busy);
+    $('appbar').classList.toggle('is-busy', busy);
+    $('main').setAttribute('aria-busy', busy ? 'true' : 'false');
+  }
+
+  function hasRunner() {
+    return !!(window.google && google.script && google.script.run && google.script.run.withSuccessHandler);
+  }
+
+  function runServer(method, args) {
+    return new Promise(function (resolve, reject) {
+      if (!hasRunner()) { reject(new Error('Can’t reach Apps Script from this page. Open the deployed web app, or add ?sample=1 to preview with demo data.')); return; }
+      setBusy(true);
+      var runner = google.script.run
+        .withSuccessHandler(function (payload) { setBusy(false); resolve(payload); })
+        .withFailureHandler(function (err) { setBusy(false); reject(new Error(err && err.message ? err.message : 'Request failed')); });
+      runner[method].apply(runner, args || []);
+    });
+  }
+
+  function refreshData(opts) {
+    opts = opts || {};
+    return runServer('getDashboardData', []).then(function (payload) {
+      payload = payload || {};
+      state.tickets = Array.isArray(payload.tickets) ? payload.tickets : [];
+      state.config = payload.config || FALLBACK_CONFIG;
+      state.generatedAt = payload.generatedAt || new Date().toISOString();
+      state.loadError = payload.error || '';
+      state.loaded = true;
+      afterData(opts);
+      if (opts.announce && !state.loadError) snackbar('Queue refreshed · ' + plural(state.tickets.length, 'ticket'));
+    }).catch(function (err) {
+      state.loadError = err.message;
+      state.loaded = true;
+      afterData(opts);
+    });
+  }
+
+  function afterData(opts) {
+    updateChrome();
+    var page = state.route.page;
+    if (page === 'home') renderHome();
+    if (page === 'monitor') renderMonitor();
+    if (page === 'detail' && !opts.keepDetail) renderDetail();
+  }
+
+  function updateChrome() {
+    var m = computeMetrics(state.tickets, state.rangeDays);
+    setBadge('nav-count-active', m.active.length);
+    setBadge('nav-count-breached', m.breached.length);
+    setBadge('nav-count-p1', m.p1Active);
+    setBadge('nav-count-unassigned', m.unassigned.length);
+    var dot = $('conn-dot'), label = $('conn-label');
+    dot.className = 'dot ' + (state.loadError ? 'err' : (state.demo ? 'demo' : 'live'));
+    label.textContent = state.loadError ? 'Can’t load the sheet' : (state.demo ? 'Demo data · not saved' : 'Live · ' + fmtRel(state.generatedAt));
+    $('foot-snapshot').textContent = state.generatedAt ? 'Snapshot ' + fmtDate(state.generatedAt, true) : 'Snapshot —';
+  }
+
+  function setBadge(id, n) {
+    var node = $(id);
+    if (!node) return;
+    node.hidden = !n;
+    node.textContent = n > 99 ? '99+' : String(n);
+  }
+
+  /* ------------------------------------------------------------ router */
   function normalizePage(raw) {
     var page = String(raw || '').toLowerCase();
-    if (page === 'dashboard') return 'home';
-    if (page === 'queue') return 'monitor';
-    if (page === 'ticket') return 'detail';
-    if (page === 'home' || page === 'register' || page === 'monitor' || page === 'detail') return page;
+    if (page === 'dashboard' || page === 'home' || page === 'overview') return 'home';
+    if (page === 'queue' || page === 'monitor') return 'monitor';
+    if (page === 'ticket' || page === 'detail') return 'detail';
+    if (page === 'register') return 'register';
     return '';
   }
-
   function normalizeId(raw) {
     var id = String(raw || '').trim().toUpperCase();
     return /^INC-\d{1,12}$/.test(id) ? id : '';
   }
-
-  function readBoot() {
-    var fromTemplate = { page: 'home', ticketId: '' };
-    var node = $('gsd-boot');
-    if (node) {
-      try {
-        var parsed = JSON.parse(node.textContent || '');
-        if (parsed && parsed.page) fromTemplate = parsed;
-      } catch (e) { /* unevaluated template marker, or empty */ }
-    }
-    var params = null;
-    try { params = new URLSearchParams(location.search); } catch (e2) { params = null; }
-    var queryPage = params ? normalizePage(params.get('page')) : '';
-    if (queryPage) {
-      var queryId = queryPage === 'detail' ? normalizeId(params.get('id')) : '';
-      return { page: queryPage, ticketId: queryId || (queryPage === 'detail' ? normalizeId(fromTemplate.ticketId) : '') };
-    }
-    return {
-      page: normalizePage(fromTemplate.page) || 'home',
-      ticketId: normalizeId(fromTemplate.ticketId)
-    };
-  }
-
-  function hashFor(route) {
-    if (route.page === 'detail') return route.id ? '#ticket/' + route.id : '#detail';
-    if (route.page === 'register') return '#register';
-    if (route.page === 'monitor') return '#monitor';
-    return '#dashboard';
-  }
-
-  function routeFromHash() {
-    var raw = (location.hash || '').replace(/^#/, '');
+  function routeFromHash(raw) {
+    raw = String(raw || '').replace(/^#/, '');
     if (!raw) return null;
-    try { raw = decodeURIComponent(raw); } catch (e) {}
+    try { raw = decodeURIComponent(raw); } catch (e) { /* keep raw */ }
     var ticket = raw.match(/^ticket\/(INC-\d{1,12})\/?$/i);
     if (ticket) return { page: 'detail', id: ticket[1].toUpperCase() };
-    if (raw === 'detail' || raw === 'ticket') return { page: 'detail', id: '' };
-    if (raw === 'register') return { page: 'register', id: '' };
-    if (raw === 'monitor' || raw === 'queue') return { page: 'monitor', id: '' };
-    if (raw === 'dashboard' || raw === 'home') return { page: 'home', id: '' };
-    return { page: 'home', id: '' };
+    var page = normalizePage(raw);
+    return page ? { page: page, id: '' } : null;
+  }
+  function hashFor(route) {
+    if (route.page === 'detail') return route.id ? 'ticket/' + route.id : 'detail';
+    if (route.page === 'register') return 'register';
+    if (route.page === 'monitor') return 'monitor';
+    return 'dashboard';
+  }
+  function readBoot() {
+    var boot = { page: 'home', ticketId: '' };
+    try {
+      var parsed = JSON.parse(($('gsd-boot') || {}).textContent || '');
+      if (parsed && parsed.page) boot = parsed;
+    } catch (e) { /* template not evaluated (local preview) */ }
+    return { page: normalizePage(boot.page) || 'home', id: normalizeId(boot.ticketId) };
+  }
+  function routeFromParams(params) {
+    if (!params) return null;
+    var page = normalizePage(params.page);
+    if (!page) return null;
+    return { page: page, id: page === 'detail' ? normalizeId(params.id) : '' };
+  }
+  var gsUrl = function () { return window.google && google.script && google.script.url && google.script.history; };
+
+  function resolveInitialRoute(done) {
+    var boot = readBoot();
+    if (gsUrl()) {
+      try {
+        google.script.url.getLocation(function (loc) {
+          var params = {};
+          Object.keys((loc && loc.parameter) || {}).forEach(function (k) { params[k] = loc.parameter[k]; });
+          done(routeFromHash(loc && loc.hash) || routeFromParams(params) || boot);
+        });
+        return;
+      } catch (e) { /* fall through */ }
+    }
+    var params = {};
+    try { new URLSearchParams(location.search).forEach(function (v, k) { params[k] = v; }); } catch (e2) { /* old browser */ }
+    done(routeFromHash(location.hash) || routeFromParams(params) || boot);
   }
 
-  function resolveRoute() {
-    var fromHash = routeFromHash();
-    if (fromHash && location.hash) return fromHash;
-    var boot = readBoot();
-    return {
-      page: boot.page || 'home',
-      id: boot.page === 'detail' ? (boot.ticketId || '') : ''
-    };
+  function navigate(page, id, opts) {
+    opts = opts || {};
+    var route = { page: page, id: id || '' };
+    var hash = hashFor(route);
+    if (gsUrl()) {
+      try { google.script.history.push({ page: route.page, id: route.id }, {}, hash); } catch (e) { /* ignore */ }
+      applyRoute(route, true);
+    } else if (location.hash.replace(/^#/, '') !== hash) {
+      state.pendingFocus = true;
+      location.hash = hash;
+    } else {
+      applyRoute(route, true);
+    }
+    closeDrawer();
   }
 
   function titleFor(route) {
     if (route.page === 'register') return 'Register a ticket — Gemini Service Desk';
     if (route.page === 'monitor') return 'Queue — Gemini Service Desk';
-    if (route.page === 'detail') {
-      return (route.id ? route.id + ' — ' : 'Ticket — ') + 'Gemini Service Desk';
-    }
-    return 'Home — Gemini Service Desk';
+    if (route.page === 'detail') return (route.id ? route.id + ' — ' : 'Ticket — ') + 'Gemini Service Desk';
+    return 'Overview — Gemini Service Desk';
   }
 
-  function navigate(page, id, preset) {
-    if (preset) state.preset = preset;
-    state.didNav = true;
-    var route = { page: page, id: id || '' };
-    var next = hashFor(route);
-    if (location.hash === next) applyRoute(route);
-    else location.hash = next;
-  }
-
-  function applyRoute(route) {
+  function applyRoute(route, focus) {
     state.route = route;
     if (route.id) state.lastTicketId = route.id;
     document.title = titleFor(route);
+    if (gsUrl()) { try { google.script.host && google.script.host.setTitle && google.script.host.setTitle(document.title); } catch (e) { /* ignore */ } }
     document.querySelectorAll('[data-nav]').forEach(function (link) {
       if (link.getAttribute('data-nav') === route.page) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     });
-    var ticketLink = $('nav-detail');
-    if (state.lastTicketId) {
-      ticketLink.href = '#ticket/' + state.lastTicketId;
-      ticketLink.textContent = state.lastTicketId;
-    } else {
-      ticketLink.href = '#detail';
-      ticketLink.textContent = 'Ticket';
-    }
+    var detailLink = $('nav-detail');
+    detailLink.setAttribute('href', state.lastTicketId ? '#ticket/' + state.lastTicketId : '#detail');
+    $('nav-detail-label').textContent = state.lastTicketId || 'Ticket';
     ['home', 'register', 'monitor', 'detail'].forEach(function (name) {
-      $('view-' + name).hidden = name !== route.page;
+      var v = $('view-' + name);
+      var show = name === route.page;
+      if (show && v.hidden) { v.hidden = false; v.style.animation = 'none'; void v.offsetWidth; v.style.animation = ''; }
+      else v.hidden = !show;
     });
+    destroyCharts();
     if (route.page === 'home') renderHome();
     if (route.page === 'register') renderRegister();
     if (route.page === 'monitor') renderMonitor();
     if (route.page === 'detail') {
-      if (!state.detail || state.detail.ID !== route.id) {
-        state.audit = [];
-        state.detailError = '';
-      }
+      if (!state.detail || state.detail.ID !== route.id) { state.detail = null; state.audit = []; state.detailError = ''; }
       renderDetail();
       if (route.id) loadDetail(route.id);
     }
-    if (state.didNav) {
-      var heading = $('view-' + route.page).querySelector('h1');
-      if (heading) {
-        heading.setAttribute('tabindex', '-1');
-        heading.focus();
-      }
+    window.scrollTo(0, 0);
+    if (focus) {
+      var h = $('view-' + route.page).querySelector('h1');
+      if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
     }
   }
 
-  var busyCount = 0;
-  function setBusy(on) {
-    busyCount += on ? 1 : -1;
-    if (busyCount < 0) busyCount = 0;
-    document.querySelector('.appbar').classList.toggle('is-busy', busyCount > 0);
-    $('main').setAttribute('aria-busy', busyCount > 0 ? 'true' : 'false');
-  }
-
-  function runServer(method, args) {
-    return new Promise(function (resolve, reject) {
-      if (!(window.google && google.script && google.script.run && google.script.run.withSuccessHandler)) {
-        reject(new Error(offlineMessage()));
-        return;
-      }
-      setBusy(true);
-      var runner = google.script.run
-        .withSuccessHandler(function (payload) {
-          setBusy(false);
-          resolve(payload);
-        })
-        .withFailureHandler(function (err) {
-          setBusy(false);
-          reject(new Error(err && err.message ? err.message : 'Request failed'));
-        });
-      runner[method].apply(runner, args || []);
-    });
-  }
-
-  function offlineMessage() {
-    if (isGoogleHost()) {
-      return 'Can’t reach the service desk API. Refresh the page, or redeploy the web app so DashboardApi.gs is included.';
-    }
-    return 'This preview can’t reach Apps Script. Open the deployed web app to load the live queue. On localhost, add ?sample=1 to walk all four pages with demo tickets.';
-  }
-
-  function toast(message, kind) {
-    var item = el('div', 'toast' + (kind ? ' toast-' + kind : ''), message);
-    item.setAttribute('role', kind === 'error' ? 'alert' : 'status');
-    $('toasts').appendChild(item);
-    setTimeout(function () {
-      if (item.parentNode) item.parentNode.removeChild(item);
-    }, 4600);
-  }
-
-  function setBanner(message) {
-    var wrap = $('status-banner');
-    if (!message) {
-      wrap.hidden = true;
-      $('status-banner-text').textContent = '';
-      return;
-    }
-    $('status-banner-text').textContent = message;
-    wrap.hidden = false;
-  }
-
-  function formatWhen(iso) {
-    var t = Date.parse(iso);
-    if (isNaN(t)) return iso ? String(iso) : '—';
-    try {
-      return new Intl.DateTimeFormat(undefined, {
-        month: 'short', day: 'numeric', year: 'numeric',
-        hour: 'numeric', minute: '2-digit'
-      }).format(new Date(t));
-    } catch (e) {
-      return new Date(t).toUTCString();
-    }
-  }
-
-  function dayKey(iso) {
-    var t = Date.parse(iso);
-    if (isNaN(t)) return '';
-    var d = new Date(t);
-    var month = String(d.getMonth() + 1);
-    var day = String(d.getDate());
-    if (month.length < 2) month = '0' + month;
-    if (day.length < 2) day = '0' + day;
-    return d.getFullYear() + '-' + month + '-' + day;
-  }
-
-  function relativeTime(iso) {
-    var t = Date.parse(iso);
-    if (isNaN(t)) return '';
-    var min = Math.round((Date.now() - t) / 60000);
-    if (min < 1) return 'just now';
-    if (min < 60) return min + 'm ago';
-    var hr = Math.round(min / 60);
-    if (hr < 24) return hr + 'h ago';
-    var day = Math.round(hr / 24);
-    if (day < 14) return day + 'd ago';
-    return formatWhen(iso);
-  }
-
-  function slaPhrase(ticket) {
-    var due = Date.parse(ticket.SLA_Due);
-    if (isNaN(due)) return 'No SLA date';
-    var hours = Math.round(Math.abs(due - Date.now()) / 3600000);
-    var label = hours < 48 ? Math.max(hours, 1) + 'h' : Math.round(hours / 24) + 'd';
-    if (ticket.slaOverdue) return 'Overdue by ' + label;
-    if (ticket.Status === 'RESOLVED' || ticket.Status === 'CLOSED') return 'SLA ' + formatWhen(ticket.SLA_Due);
-    return 'Due in ' + label;
-  }
-
-  function findTicket(id) {
-    for (var i = 0; i < state.tickets.length; i++) {
-      if (state.tickets[i].ID === id) return state.tickets[i];
-    }
-    return null;
-  }
-
-  function upsertTicket(ticket) {
-    if (!ticket || !ticket.ID) return;
-    var found = false;
-    state.tickets = state.tickets.map(function (row) {
-      if (row.ID !== ticket.ID) return row;
-      found = true;
-      return ticket;
-    });
-    if (!found) state.tickets.unshift(ticket);
-  }
-
-  function windowDays() {
-    return (state.config && state.config.resolvedWindowDays) || 7;
-  }
-
-  function counts() {
-    var c = { OPEN: 0, IN_PROGRESS: 0, RESOLVED: 0, CLOSED: 0, overdue: 0, active: 0, recentResolved: 0, recentClosed: 0 };
-    state.tickets.forEach(function (t) {
-      if (c[t.Status] != null) c[t.Status] += 1;
-      if (t.Status === 'OPEN' || t.Status === 'IN_PROGRESS') {
-        c.active += 1;
-        if (t.slaOverdue) c.overdue += 1;
-      }
-      if (t.resolvedRecent && t.Status === 'RESOLVED') c.recentResolved += 1;
-      if (t.resolvedRecent && t.Status === 'CLOSED') c.recentClosed += 1;
-    });
-    c.breach = c.active ? Math.round((c.overdue / c.active) * 1000) / 10 : 0;
-    return c;
-  }
-
-  function breachLabel(rate) {
-    if (!rate) return '0%';
-    if (Math.round(rate) === rate) return String(rate) + '%';
-    return rate.toFixed(1) + '%';
-  }
-
-  function onDashboard(payload) {
-    payload = payload || {};
-    state.tickets = payload.tickets || [];
-    if (payload.config) state.config = payload.config;
-    state.generatedAt = payload.generatedAt || '';
-    state.loadError = payload.error || '';
-    state.loaded = true;
-    state.loading = false;
-    setBanner(state.loadError);
-    var stamp = state.generatedAt ? formatWhen(state.generatedAt) : '—';
-    $('generated-at').textContent = stamp;
-    $('generated-at').setAttribute('datetime', state.generatedAt || '');
-    $('updated-label').textContent = state.generatedAt ? 'Updated ' + stamp : 'Updated';
-    ensureFormOptions();
-    renderCurrent();
-  }
-
-  function refreshDashboard() {
-    state.loading = !state.loaded;
-    if (!state.loaded) renderCurrent();
-    return runServer('getDashboardData').then(onDashboard, function (err) {
-      state.loading = false;
-      state.loaded = true;
-      state.loadError = err.message || 'Could not load tickets.';
-      setBanner(state.loadError);
-      renderCurrent();
-    });
-  }
-
-  function renderCurrent() {
-    if (state.route.page === 'home') renderHome();
-    else if (state.route.page === 'monitor') renderMonitor();
-    else if (state.route.page === 'detail') renderDetail();
-    else if (state.route.page === 'register') renderRegister();
-  }
-
-  function renderHome() {
-    var showSkeleton = !state.loaded;
-    $('home-skeleton').hidden = !showSkeleton;
-    $('home-body').hidden = showSkeleton;
-    if (showSkeleton) return;
-    var hasRows = state.tickets.length > 0;
-    var failed = !hasRows && !!state.loadError;
-    $('home-empty').hidden = hasRows;
-    $('home-data').hidden = !hasRows;
-    $('empty-retry').hidden = !failed;
-    if (!hasRows) {
-      $('home-empty-title').textContent = failed ? 'The queue didn’t load' : 'No tickets yet';
-      $('home-empty-copy').textContent = failed
-        ? 'Check the message above, then try again. Chat tickets land in the same sheet.'
-        : 'When someone files a ticket in Chat or on Register, the KPIs and charts fill in here.';
-      destroyCharts();
-      return;
-    }
-    renderKpis();
-    renderCharts();
-    renderActivity();
-    renderMermaid();
-  }
-
-  function renderKpis() {
-    var c = counts();
-    var days = windowDays();
-    var cards = [
-      { label: 'Open', value: c.OPEN, sub: 'Waiting for an owner', kind: '', preset: { reset: true, status: 'OPEN' } },
-      { label: 'In progress', value: c.IN_PROGRESS, sub: 'Someone is on it', kind: '', preset: { reset: true, status: 'IN_PROGRESS' } },
-      { label: 'Overdue', value: c.overdue, sub: 'Active tickets past SLA', kind: c.overdue ? 'bad' : '', preset: { reset: true, overdue: true } },
-      { label: 'Resolved', value: c.RESOLVED, sub: c.recentResolved + ' updated in ' + days + ' days', kind: 'good', preset: { reset: true, status: 'RESOLVED' } },
-      { label: 'Closed', value: c.CLOSED, sub: c.recentClosed + ' updated in ' + days + ' days', kind: '', preset: { reset: true, status: 'CLOSED' } },
-      { label: 'SLA breach rate', value: breachLabel(c.breach), sub: c.overdue + ' of ' + c.active + ' active', kind: c.breach ? 'warn' : 'good', preset: { reset: true, overdue: true } }
-    ];
-    var row = $('kpi-row');
-    clear(row);
-    cards.forEach(function (card) {
-      var button = el('button', 'kpi' + (card.kind ? ' ' + card.kind : ''));
-      button.type = 'button';
-      button.appendChild(el('span', 'kpi-label', card.label));
-      button.appendChild(el('span', 'kpi-value', String(card.value)));
-      button.appendChild(el('span', 'kpi-sub', card.sub));
-      button.addEventListener('click', function () { navigate('monitor', '', card.preset); });
-      row.appendChild(button);
-    });
-  }
-
+  /* ------------------------------------------------------------ charts */
   function destroyCharts() {
-    Object.keys(state.charts).forEach(function (key) {
-      if (state.charts[key]) state.charts[key].destroy();
-    });
+    Object.keys(state.charts).forEach(function (k) { try { state.charts[k].destroy(); } catch (e) { /* ignore */ } });
     state.charts = {};
   }
-
-  function countBy(list, field) {
-    var map = {};
-    list.forEach(function (item) {
-      var key = item || 'Unset';
-      map[key] = (map[key] || 0) + 1;
-    });
-    return map;
-  }
-
-  function renderCharts() {
-    destroyCharts();
-    if (typeof Chart === 'undefined') {
-      ['priority', 'status', 'category', 'trend'].forEach(function (name) {
-        $(name === 'trend' ? 'chart-trend-empty' : 'chart-' + name + '-empty').hidden = false;
-        $(name === 'trend' ? 'chart-trend-empty' : 'chart-' + name + '-empty').textContent = 'Charts couldn’t load from the CDN. The numbers above are still current.';
-        $('chart-' + name).hidden = true;
-      });
-      return;
-    }
-    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    Chart.defaults.font.family = 'Roboto, Arial, sans-serif';
-    Chart.defaults.color = '#5f6368';
-    Chart.defaults.borderColor = '#dadce0';
-    var priorities = (state.config.priorities || FALLBACK_CONFIG.priorities).slice();
-    var statuses = (state.config.statuses || FALLBACK_CONFIG.statuses).slice();
-    var categories = (state.config.categories || FALLBACK_CONFIG.categories).slice();
-    drawDoughnut('priority', priorities, priorities.map(function (p) { return state.tickets.filter(function (t) { return t.Priority === p; }).length; }), 'Tickets by priority');
-    drawBar('status', statuses.map(function (s) { return STATUS_LABEL[s] || s; }), statuses.map(function (s) { return state.tickets.filter(function (t) { return t.Status === s; }).length; }), statuses.map(function (s) { return CHART_COLORS[s] || '#1a73e8'; }), 'Tickets by status');
-    drawBar('category', categories, categories.map(function (c) { return state.tickets.filter(function (t) { return t.Category === c; }).length; }), categories.map(function (c) { return CHART_COLORS[c] || '#4285f4'; }), 'Tickets by category');
-    drawTrend(reduce);
-    requestAnimationFrame(function () {
-      Object.keys(state.charts).forEach(function (key) {
-        if (state.charts[key] && state.charts[key].resize) state.charts[key].resize();
-      });
-    });
-  }
-
-  function chartOptions(horizontal) {
-    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function chartReady() { return typeof window.Chart === 'function'; }
+  function chartBase() {
+    var text = cssVar('--chart-text'), grid = cssVar('--chart-grid');
+    Chart.defaults.font.family = 'Roboto, "Google Sans", system-ui, sans-serif';
+    Chart.defaults.font.size = 12;
+    Chart.defaults.color = text;
     return {
-      responsive: true,
-      maintainAspectRatio: false,
-      animation: reduce ? false : { duration: 400 },
-      indexAxis: horizontal ? 'y' : 'x',
-      plugins: { legend: { display: false } },
-      scales: {
-        x: { grid: { color: '#f1f3f4' }, ticks: { precision: 0 } },
-        y: { grid: { display: false }, ticks: { precision: 0 } }
-      }
+      responsive: true, maintainAspectRatio: false,
+      animation: { duration: 600, easing: 'easeOutQuart' },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: cssVar('--inverse-surface'), titleColor: cssVar('--inverse-on-surface'),
+          bodyColor: cssVar('--inverse-on-surface'), padding: 10, cornerRadius: 8, boxPadding: 4,
+          titleFont: { weight: '500' }, usePointStyle: true
+        }
+      },
+      _grid: grid
     };
   }
-
-  function drawDoughnut(name, labels, values, summaryLead) {
-    var canvas = $('chart-' + name);
-    var empty = $('chart-' + name + '-empty');
-    var total = values.reduce(function (sum, n) { return sum + n; }, 0);
-    $('chart-' + name + '-summary').textContent = labels.map(function (label, i) {
-      return (PRIORITY_LABEL[label] || label) + ' ' + values[i];
-    }).join(' · ');
-    if (!total) {
-      canvas.hidden = true;
-      empty.hidden = false;
+  function mountChart(id, config) {
+    var canvas = $(id);
+    if (!canvas) return;
+    if (!chartReady()) {
+      canvas.insertAdjacentHTML('afterend', '<div class="chart-fallback">Charts could not load. The numbers in the legend are still current.</div>');
       return;
     }
-    canvas.hidden = false;
-    empty.hidden = true;
-    state.charts[name] = new Chart(canvas, {
-      type: 'doughnut',
-      data: {
-        labels: labels,
-        datasets: [{
-          data: values,
-          backgroundColor: labels.map(function (label) { return CHART_COLORS[label] || '#4285f4'; }),
-          borderWidth: 2,
-          borderColor: '#fff'
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        cutout: '62%',
-        plugins: {
-          legend: { position: 'bottom', labels: { boxWidth: 10, boxHeight: 10 } }
-        }
-      },
-      plugins: [{
-        id: 'centerText',
-        afterDraw: function (chart) {
-          var meta = chart.getDatasetMeta(0);
-          if (!meta.data.length) return;
-          var ctx = chart.ctx;
-          ctx.save();
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillStyle = '#202124';
-          ctx.font = '500 22px Roboto, Arial, sans-serif';
-          ctx.fillText(String(total), meta.data[0].x, meta.data[0].y - 8);
-          ctx.fillStyle = '#5f6368';
-          ctx.font = '12px Roboto, Arial, sans-serif';
-          ctx.fillText('tickets', meta.data[0].x, meta.data[0].y + 12);
-          ctx.restore();
-        }
-      }]
-    });
+    state.charts[id] = new Chart(canvas.getContext('2d'), config);
   }
 
-  function drawBar(name, labels, values, colors, summaryLead) {
-    var canvas = $('chart-' + name);
-    var empty = $('chart-' + name + '-empty');
-    $('chart-' + name + '-summary').textContent = labels.map(function (label, i) { return label + ' ' + values[i]; }).join(' · ');
-    if (!values.some(function (n) { return n > 0; })) {
-      canvas.hidden = true;
-      empty.hidden = false;
+  /* ------------------------------------------------------------ HOME */
+  function renderHome() {
+    var view = $('view-home');
+    destroyCharts();
+    var greeting = (function () { var h = new Date().getHours(); return h < 12 ? 'Good morning' : (h < 18 ? 'Good afternoon' : 'Good evening'); })();
+    var head =
+      '<div class="page-head"><div>' +
+        '<p class="eyebrow">' + esc(new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })) + '</p>' +
+        '<h1 class="page-title" id="h-home">' + greeting + '</h1>' +
+        '<p class="page-lede">Queue health, SLA risk and team workload across the Gemini Service Desk.</p>' +
+      '</div><div class="head-actions">' +
+        '<div class="segmented" role="group" aria-label="Date range">' +
+          [7, 14, 30].map(function (d) {
+            return '<button type="button" data-range="' + d + '" aria-pressed="' + (state.rangeDays === d) + '">' + icon('check') + d + ' days</button>';
+          }).join('') +
+        '</div>' +
+        '<button type="button" class="btn filled" data-action="create">' + icon('add') + 'Create ticket</button>' +
+      '</div></div>';
+
+    if (!state.loaded) {
+      view.innerHTML = head + '<div class="kpi-grid">' + new Array(9).join('<div class="sk sk-kpi"></div>') + '</div>' +
+        '<div class="grid g-2-1 mt-16"><div class="sk sk-chart"></div><div class="sk sk-chart"></div></div>';
       return;
     }
-    canvas.hidden = false;
-    empty.hidden = true;
-    var options = chartOptions(true);
-    options.plugins.legend.display = false;
-    state.charts[name] = new Chart(canvas, {
-      type: 'bar',
-      data: { labels: labels, datasets: [{ data: values, backgroundColor: colors, borderRadius: 6, maxBarThickness: 18 }] },
-      options: options
-    });
-  }
-
-  function drawTrend() {
-    var canvas = $('chart-trend');
-    var empty = $('chart-trend-empty');
-    var labels = [];
-    var values = [];
-    var now = new Date();
-    for (var i = 13; i >= 0; i--) {
-      var day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-      var key = dayKey(day.toISOString());
-      labels.push(day.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }));
-      values.push(state.tickets.filter(function (t) { return dayKey(t.Created) === key; }).length);
+    if (state.loadError && !state.tickets.length) {
+      view.innerHTML = head + errorBanner(state.loadError) + emptyState('cloud_off', 'Can’t load the queue', 'The sheet didn’t return any tickets. Check that DB_SPREADSHEET_ID is set, then try again.', '<button type="button" class="btn filled" data-action="refresh">' + icon('refresh') + 'Try again</button>');
+      return;
     }
-    var opened = values.reduce(function (sum, n) { return sum + n; }, 0);
-    $('chart-trend-summary').textContent = opened + ' opened in the last 14 days';
     if (!state.tickets.length) {
-      canvas.hidden = true;
-      empty.hidden = false;
+      view.innerHTML = head + emptyState('inbox', 'No tickets yet', 'When someone files a ticket in Google Chat or here, it shows up on this overview.', '<button type="button" class="btn filled" data-action="create">' + icon('add') + 'Register the first ticket</button>');
       return;
     }
-    canvas.hidden = false;
-    empty.hidden = true;
-    var options = chartOptions(false);
-    options.plugins.legend.display = false;
-    options.scales.y.grid.display = true;
-    state.charts.trend = new Chart(canvas, {
+
+    var m = computeMetrics(state.tickets, state.rangeDays);
+    var html = head;
+    if (state.loadError) html += errorBanner(state.loadError);
+    if (state.demo) {
+      html += '<div class="banner info">' + icon('science') + '<div class="grow"><strong>Demo data.</strong> This preview isn’t connected to Apps Script, so the tickets are generated and changes aren’t saved.</div></div>';
+    }
+    if (m.breached.length) {
+      html += '<div class="banner">' + icon('running_with_errors', 'fill') + '<div class="grow"><strong>' + plural(m.breached.length, 'active ticket') + ' past SLA.</strong> ' +
+        (m.risk.length ? plural(m.risk.length, 'more ticket') + ' will breach soon.' : 'Nothing else is close to its deadline.') + '</div>' +
+        '<button type="button" class="btn text" data-preset="breached">Review now</button></div>';
+    }
+
+    /* KPI tiles */
+    var r = state.rangeDays;
+    var ttr = fmtHours(m.ttrCur);
+    var tiles = [
+      { key: 'active', tone: 't-blue', icon: 'inbox', label: 'Active tickets', value: m.active.length,
+        hint: m.open + ' open · ' + m.inProgress + ' in progress', foot: sparkline(m.createdByDay, '#4285F4') },
+      { key: 'opened', tone: 't-blue', icon: 'move_to_inbox', label: 'Opened · ' + r + 'd', value: m.createdCur,
+        hint: deltaChip(m.createdCur, m.createdPrev, { higherIsBetter: false }), foot: sparkline(m.createdByDay, '#4285F4'), hintHtml: true },
+      { key: 'resolved', tone: 't-green', icon: 'task_alt', label: 'Resolved · ' + r + 'd', value: m.resolvedCur.length,
+        hint: deltaChip(m.resolvedCur.length, m.resolvedPrev.length, { higherIsBetter: true }), foot: sparkline(m.resolvedByDay, '#34A853'), hintHtml: true },
+      { key: 'breached', tone: m.breached.length ? 't-red' : 't-green', icon: 'running_with_errors', label: 'SLA breached', value: m.breached.length,
+        hint: plural(m.risk.length, 'ticket') + ' at risk next' },
+      { key: 'p1', tone: m.p1Active ? 't-red' : 't-grey', icon: 'priority_high', label: 'P1 critical, active', value: m.p1Active,
+        hint: (cfg().slaHours.P1 || 4) + 'h response target' },
+      { key: 'unassigned', tone: m.unassigned.length ? 't-yellow' : 't-grey', icon: 'person_off', label: 'Unassigned', value: m.unassigned.length,
+        hint: pct(m.unassigned.length, m.active.length) + '% of the active queue' },
+      { key: 'compliance', tone: 't-green', icon: 'verified', label: 'SLA compliance · ' + r + 'd',
+        value: isFinite(m.complianceCur) ? Math.round(m.complianceCur) : '—', unit: isFinite(m.complianceCur) ? '%' : '',
+        hint: deltaChip(m.complianceCur, m.compliancePrev, { points: true, higherIsBetter: true }), hintHtml: true },
+      { key: 'ttr', tone: 't-blue', icon: 'avg_pace', label: 'Median time to resolve', value: ttr.v, unit: ttr.u,
+        hint: deltaChip(m.ttrCur, m.ttrPrev, { duration: true, higherIsBetter: false }), hintHtml: true }
+    ];
+    html += '<div class="kpi-grid" role="list">' + tiles.map(function (t, i) {
+      return '<button type="button" role="listitem" class="kpi ' + t.tone + '" data-kpi="' + t.key + '" style="animation-delay:' + (i * 40) + 'ms" aria-label="' + esc(t.label + ': ' + t.value + (t.unit || '')) + '">' +
+        '<div class="kpi-top"><span class="kpi-icon">' + icon(t.icon) + '</span>' + (t.foot || '') + '</div>' +
+        '<span class="kpi-label">' + esc(t.label) + '</span>' +
+        '<span class="kpi-value">' + esc(t.value) + (t.unit ? '<small>' + esc(t.unit) + '</small>' : '') + '</span>' +
+        '<span class="kpi-foot"><span class="kpi-hint">' + (t.hintHtml ? t.hint : esc(t.hint)) + '</span></span>' +
+      '</button>';
+    }).join('') + '</div>';
+
+    /* Row: volume + priority donut */
+    var activeTotal = m.active.length;
+    html += '<div class="grid g-2-1 mt-16">' +
+      '<article class="card"><div class="card-head"><div><h2 class="card-title">Ticket volume</h2>' +
+        '<p class="card-sub">Opened vs resolved per day, last ' + r + ' days</p></div>' +
+        '<div class="legend" style="margin:0"><span class="legend-item"><span class="swatch" style="background:#4285F4"></span>Opened <b>' + m.createdCur + '</b></span>' +
+        '<span class="legend-item"><span class="swatch" style="background:#34A853"></span>Resolved <b>' + m.resolvedCur.length + '</b></span></div></div>' +
+        '<div class="chart-box tall"><canvas id="ch-volume" role="img" aria-label="Line chart of tickets opened and resolved per day"></canvas></div></article>' +
+      '<article class="card"><div class="card-head"><div><h2 class="card-title">Active by priority</h2>' +
+        '<p class="card-sub">Open and in-progress tickets</p></div></div>' +
+        '<div class="donut-wrap"><div class="chart-box"><canvas id="ch-priority" role="img" aria-label="Doughnut chart of active tickets by priority"></canvas>' +
+        '<div class="donut-center"><div><b>' + activeTotal + '</b><span>active</span></div></div></div>' +
+        '<div class="legend stack">' + cfg().priorities.map(function (p) {
+          return '<span class="legend-item"><span><span class="swatch" style="background:' + PRIORITY_COLOR[p] + '"></span>' + esc(p) + ' · ' + esc(PRIORITY_LABEL[p] || '') + '</span><b>' + m.activeByPriority[p] + '</b></span>';
+        }).join('') + '</div></div></article>' +
+    '</div>';
+
+    /* Row: SLA health + status + category */
+    var slaRows = cfg().priorities.map(function (p) {
+      var s = m.slaByPriority[p]; var tot = s.ok + s.risk + s.breach;
+      var w = function (n) { return tot ? (n / tot * 100).toFixed(1) + '%' : '0%'; };
+      return '<div class="hbar-row"><span class="hbar-label"><span class="pdot ' + p + '"></span>' + p + ' <small>' + (cfg().slaHours[p] || '') + 'h</small></span>' +
+        '<div class="hbar" role="img" aria-label="' + esc(p + ': ' + s.ok + ' on track, ' + s.risk + ' at risk, ' + s.breach + ' breached') + '">' +
+          '<span class="ok" style="width:' + w(s.ok) + '"></span><span class="risk" style="width:' + w(s.risk) + '"></span><span class="breach" style="width:' + w(s.breach) + '"></span></div>' +
+        '<span class="hbar-val">' + tot + '</span></div>';
+    }).join('');
+    var okTotal = m.active.length - m.breached.length - m.risk.length;
+    html += '<div class="grid g-1-1-1 mt-16">' +
+      '<article class="card"><div class="card-head"><div><h2 class="card-title">SLA health</h2><p class="card-sub">Active tickets by time left on SLA</p></div></div>' +
+        '<div class="hbar-list">' + slaRows + '</div>' +
+        '<div class="legend"><span class="legend-item"><span class="swatch" style="background:#34A853"></span>On track <b>' + okTotal + '</b></span>' +
+        '<span class="legend-item"><span class="swatch" style="background:#FBBC04"></span>At risk <b>' + m.risk.length + '</b></span>' +
+        '<span class="legend-item"><span class="swatch" style="background:#EA4335"></span>Breached <b>' + m.breached.length + '</b></span></div></article>' +
+      '<article class="card"><div class="card-head"><div><h2 class="card-title">Status</h2><p class="card-sub">All ' + plural(m.total, 'ticket') + ' in the sheet</p></div></div>' +
+        '<div class="chart-box short"><canvas id="ch-status" role="img" aria-label="Bar chart of tickets by status"></canvas></div></article>' +
+      '<article class="card"><div class="card-head"><div><h2 class="card-title">Category</h2><p class="card-sub">Opened in the last ' + r + ' days</p></div></div>' +
+        '<div class="chart-box short"><canvas id="ch-category" role="img" aria-label="Bar chart of tickets by category"></canvas></div></article>' +
+    '</div>';
+
+    /* Row: needs attention + workload */
+    html += '<div class="grid g-1-1 mt-16">' +
+      '<article class="card"><div class="card-head"><div><h2 class="card-title">Needs attention</h2><p class="card-sub">Active tickets closest to their SLA deadline</p></div>' +
+        '<button type="button" class="btn text sm" data-preset="active">View queue</button></div>' +
+        (m.attention.length ? '<ul class="list">' + m.attention.map(ticketListItem).join('') + '</ul>' : emptyInline('celebration', 'Nothing active. The queue is clear.')) +
+      '</article>' +
+      '<article class="card"><div class="card-head"><div><h2 class="card-title">Team workload</h2><p class="card-sub">Active tickets per assignee</p></div></div>' +
+        workloadTable(m) + '</article>' +
+    '</div>';
+
+    /* Row: heatmap + insights */
+    html += '<div class="grid g-1-1 mt-16">' +
+      '<article class="card"><div class="card-head"><div><h2 class="card-title">When tickets arrive</h2><p class="card-sub">Opened by weekday and hour, last ' + r + ' days (your time zone)</p></div></div>' +
+        heatmap(m) + '</article>' +
+      '<article class="gemini-card"><div class="gemini-head">' + geminiSpark() + 'Queue insights</div>' +
+        '<ul class="insights">' + insights(m).map(function (i) { return '<li class="' + i.tone + '">' + icon(i.icon) + '<span>' + i.html + '</span></li>'; }).join('') + '</ul>' +
+        '<p class="card-sub" style="margin-top:16px">Calculated from this snapshot in your browser. Gemini classifies each ticket when it’s filed.</p></article>' +
+    '</div>';
+
+    /* Row: recent activity + pipeline */
+    html += '<div class="grid g-3-2 mt-16">' +
+      '<article class="card"><div class="card-head"><div><h2 class="card-title">Recently updated</h2><p class="card-sub">Latest changes across the queue</p></div>' +
+        '<button type="button" class="btn text sm" data-route="monitor">All tickets</button></div>' +
+        '<ul class="list">' + m.recent.map(recentItem).join('') + '</ul></article>' +
+      '<article class="card"><div class="card-head"><div><h2 class="card-title">How requests are handled</h2><p class="card-sub">From Chat message to resolution</p></div></div>' +
+        '<ol class="steps">' +
+          step('bg-blue', 'chat', 'File', 'People use /ticket in Google Chat, or this Register page.') +
+          step('bg-red', 'auto_awesome', 'Triage with Gemini', 'Gemini sets priority, category and a one-line summary.') +
+          step('bg-yellow', 'table_chart', 'Track in Sheets', 'The queue, SLA deadlines and audit trail live in Google Sheets.') +
+          step('bg-green', 'task_alt', 'Resolve', 'Agents assign, ask Gemini for a fix, and close the ticket.') +
+        '</ol></article>' +
+    '</div>';
+
+    view.innerHTML = html;
+    mountHomeCharts(m);
+  }
+
+  function step(bg, ic, title, text) {
+    return '<li><span class="step-icon ' + bg + '">' + icon(ic) + '</span><div><b>' + esc(title) + '</b><span class="muted">' + esc(text) + '</span></div></li>';
+  }
+  var sparkSeq = 0;
+  function geminiSpark() {
+    var gid = 'gsp' + (++sparkSeq);
+    return '<svg class="gemini-spark" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4796E3"/><stop offset=".5" stop-color="#9177C7"/><stop offset="1" stop-color="#CA6673"/></linearGradient></defs>' +
+      '<path fill="url(#' + gid + ')" d="M12 2c.6 5.3 4.7 9.4 10 10-5.3.6-9.4 4.7-10 10-.6-5.3-4.7-9.4-10-10 5.3-.6 9.4-4.7 10-10z"/></svg>';
+  }
+  function errorBanner(msg) {
+    return '<div class="banner">' + icon('error', 'fill') + '<div class="grow"><strong>Can’t load the queue.</strong> ' + esc(msg) + '</div>' +
+      '<button type="button" class="btn text" data-action="refresh">Try again</button></div>';
+  }
+  function emptyState(ic, title, text, actions) {
+    return '<div class="card empty"><div class="empty-art">' +
+      '<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" fill="var(--primary-container)"/>' +
+      '<circle cx="104" cy="22" r="6" fill="#EA4335"/><circle cx="14" cy="36" r="4" fill="#FBBC04"/><circle cx="106" cy="92" r="5" fill="#34A853"/></svg>' +
+      icon(ic, 'fill') + '</div>' +
+      '<h3>' + esc(title) + '</h3><p>' + esc(text) + '</p>' + (actions || '') + '</div>';
+  }
+  function emptyInline(ic, text) {
+    return '<div class="empty" style="padding:24px">' + icon(ic).replace('class="icon"', 'class="icon" style="font-size:36px;color:var(--primary)"') + '<p style="margin-top:8px">' + esc(text) + '</p></div>';
+  }
+
+  function ticketListItem(t) {
+    return '<li><a class="list-item" href="#ticket/' + esc(t.ID) + '" data-ticket="' + esc(t.ID) + '">' +
+      avatar(t.Assignee, 'lg') +
+      '<div class="li-main"><div class="li-title">' + esc(t.Title || '(untitled)') + '</div>' +
+      '<div class="li-sub"><span class="mono">' + esc(t.ID) + '</span> · ' + esc(t.Category || 'Uncategorised') + ' · ' + esc(t.Assignee ? nameOf(t.Assignee) : 'Unassigned') + '</div></div>' +
+      '<div class="li-end">' + priorityPill(t.Priority) + slaPill(t) + '</div></a></li>';
+  }
+  function recentItem(t) {
+    return '<li><a class="list-item" href="#ticket/' + esc(t.ID) + '" data-ticket="' + esc(t.ID) + '">' +
+      '<span class="kpi-icon" style="flex:none">' + icon(CATEGORY_ICON[t.Category] || 'label') + '</span>' +
+      '<div class="li-main"><div class="li-title">' + esc(t.Title || '(untitled)') + '</div>' +
+      '<div class="li-sub">' + esc(t.GeminiSummary || t.Description || '') + '</div></div>' +
+      '<div class="li-end">' + statusPill(t.Status) + '<span>' + esc(fmtRel(t.Updated)) + '</span></div></a></li>';
+  }
+
+  function workloadTable(m) {
+    if (!m.workloadRows.length) return emptyInline('groups', 'No active tickets to distribute.');
+    var max = Math.max.apply(null, m.workloadRows.map(function (w) { return w.active; }));
+    var rows = m.workloadRows.slice(0, 7).map(function (w) {
+      var tone = w.breached ? 'red' : (w.urgent ? 'yellow' : '');
+      return '<tr data-assignee="' + esc(w.email || '__none__') + '" tabindex="0">' +
+        '<td><span class="cell-person">' + avatar(w.email) + '<span>' + esc(w.email ? nameOf(w.email) : 'Unassigned') + '</span></span></td>' +
+        '<td style="width:22%"><div class="meter ' + tone + '"><span style="width:' + pct(w.active, max) + '%"></span></div></td>' +
+        '<td class="num">' + w.active + '</td>' +
+        '<td class="num">' + (w.urgent ? '<span class="pill pr-P2">' + w.urgent + '</span>' : '<span class="muted">0</span>') + '</td>' +
+        '<td class="num">' + (w.breached ? '<span class="pill sla-breached">' + w.breached + '</span>' : '<span class="muted">0</span>') + '</td>' +
+        '<td class="num nowrap muted">' + (isFinite(w.oldest) ? fmtDur(Date.now() - w.oldest) : '—') + '</td></tr>';
+    }).join('');
+    return '<div class="table-scroll"><table class="data workload"><thead><tr><th scope="col">Assignee</th><th scope="col"><span class="sr-only">Share</span></th>' +
+      '<th scope="col" class="num">Active</th><th scope="col" class="num">P1–P2</th><th scope="col" class="num">Breached</th><th scope="col" class="num">Oldest</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+  }
+
+  function heatmap(m) {
+    var days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    var html = '<div class="heatmap" role="img" aria-label="Heatmap of tickets opened by weekday and two-hour block">';
+    html += '<span></span>';
+    for (var hcol = 0; hcol < 12; hcol++) html += '<span class="hm-hour">' + (hcol % 3 === 0 ? String(hcol * 2).padStart(2, '0') : '') + '</span>';
+    for (var d = 0; d < 7; d++) {
+      html += '<span class="hm-day">' + days[d] + '</span>';
+      for (var h = 0; h < 12; h++) {
+        var v = m.heat[d][h];
+        var a = m.heatMax ? v / m.heatMax : 0;
+        var style = v ? ' style="background:color-mix(in srgb, #4285F4 ' + Math.round(18 + a * 82) + '%, var(--surface-container-highest))"' : '';
+        html += '<span class="hm-cell"' + style + ' title="' + days[d] + ' ' + String(h * 2).padStart(2, '0') + ':00–' + String(h * 2 + 2).padStart(2, '0') + ':00 · ' + plural(v, 'ticket') + '"></span>';
+      }
+    }
+    html += '</div><div class="hm-scale">Less' + [0, 25, 50, 75, 100].map(function (p) {
+      return '<i style="background:' + (p ? 'color-mix(in srgb, #4285F4 ' + Math.round(18 + p * .82) + '%, var(--surface-container-highest))' : 'var(--surface-container-highest)') + '"></i>';
+    }).join('') + 'More</div>';
+    var total = 0, peak = { d: 0, h: 0, v: 0 };
+    for (var dd = 0; dd < 7; dd++) for (var hh = 0; hh < 12; hh++) { total += m.heat[dd][hh]; if (m.heat[dd][hh] > peak.v) peak = { d: dd, h: hh, v: m.heat[dd][hh] }; }
+    if (total) html += '<p class="card-sub" style="margin-top:8px">Busiest block: <b>' + days[peak.d] + ' ' + String(peak.h * 2).padStart(2, '0') + ':00–' + String(peak.h * 2 + 2).padStart(2, '0') + ':00</b> (' + plural(peak.v, 'ticket') + ').</p>';
+    return html;
+  }
+
+  function insights(m) {
+    var out = [];
+    var r = state.rangeDays;
+    if (m.breached.length) {
+      var worst = m.breached.slice().sort(function (a, b) { return ms(a.SLA_Due) - ms(b.SLA_Due); })[0];
+      out.push({ tone: 'bad', icon: 'running_with_errors', html: '<b>' + plural(m.breached.length, 'ticket') + '</b> are past SLA. The oldest, <a href="#ticket/' + esc(worst.ID) + '" data-ticket="' + esc(worst.ID) + '">' + esc(worst.ID) + '</a>, is overdue by ' + esc(fmtDur(Date.now() - ms(worst.SLA_Due))) + '.' });
+    } else if (m.active.length) {
+      out.push({ tone: 'good', icon: 'verified', html: 'Every active ticket is inside its SLA window.' });
+    }
+    if (m.risk.length) out.push({ tone: 'warn', icon: 'timer', html: '<b>' + plural(m.risk.length, 'ticket') + '</b> have less than a quarter of their SLA left.' });
+    var net = m.createdCur - m.resolvedCur.length;
+    if (m.createdCur || m.resolvedCur.length) {
+      out.push(net > 0
+        ? { tone: 'warn', icon: 'trending_up', html: 'The backlog grew by <b>' + net + '</b> in the last ' + r + ' days: ' + m.createdCur + ' opened, ' + m.resolvedCur.length + ' resolved.' }
+        : { tone: 'good', icon: 'trending_down', html: 'Resolving faster than intake: ' + m.resolvedCur.length + ' resolved vs ' + m.createdCur + ' opened in ' + r + ' days.' });
+    }
+    var cats = Object.keys(m.byCategory).sort(function (a, b) { return m.byCategory[b] - m.byCategory[a]; });
+    if (cats.length && m.byCategory[cats[0]] && m.createdCur) {
+      out.push({ tone: '', icon: CATEGORY_ICON[cats[0]] || 'category', html: '<b>' + esc(cats[0]) + '</b> is the top category at ' + pct(m.byCategory[cats[0]], m.createdCur) + '% of new tickets.' });
+    }
+    if (m.unassigned.length) {
+      var p1u = m.unassigned.filter(function (t) { return t.Priority === 'P1'; }).length;
+      out.push({ tone: p1u ? 'bad' : 'warn', icon: 'person_off', html: '<b>' + plural(m.unassigned.length, 'active ticket') + '</b> have no owner' + (p1u ? ', including ' + plural(p1u, 'P1') : '') + '.' });
+    }
+    var busiest = m.workloadRows.filter(function (w) { return w.email; })[0];
+    if (busiest && busiest.active > 1) out.push({ tone: '', icon: 'person', html: '<b>' + esc(nameOf(busiest.email)) + '</b> carries the most work: ' + plural(busiest.active, 'active ticket') + '.' });
+    if (isFinite(m.ttrCur)) out.push({ tone: '', icon: 'avg_pace', html: 'Median time to resolve is <b>' + esc(fmtDur(m.ttrCur)) + '</b>' + (isFinite(m.ttrPrev) ? ' (previous period ' + esc(fmtDur(m.ttrPrev)) + ').' : '.') });
+    return out.slice(0, 6);
+  }
+
+  function mountHomeCharts(m) {
+    if (!chartReady()) {
+      ['ch-volume', 'ch-priority', 'ch-status', 'ch-category'].forEach(function (id) { mountChart(id, null); });
+      return;
+    }
+    var base = chartBase();
+    var grid = base._grid; delete base._grid;
+    function opts(extra) { return Object.assign({}, base, extra || {}); }
+    var surface = cssVar('--surface-container-low');
+
+    mountChart('ch-volume', {
       type: 'line',
       data: {
-        labels: labels,
-        datasets: [{
-          data: values,
-          borderColor: '#1a73e8',
-          backgroundColor: 'rgba(26, 115, 232, 0.12)',
-          fill: true,
-          tension: 0.3,
-          pointRadius: 3,
-          pointBackgroundColor: '#1a73e8'
-        }]
+        labels: m.dayLabels,
+        datasets: [
+          { label: 'Opened', data: m.createdByDay, borderColor: '#4285F4', backgroundColor: 'rgba(66,133,244,.12)', fill: true, tension: .35, borderWidth: 2.5, pointRadius: m.days > 14 ? 0 : 3, pointHoverRadius: 5, pointBackgroundColor: '#4285F4' },
+          { label: 'Resolved', data: m.resolvedByDay, borderColor: '#34A853', backgroundColor: 'rgba(52,168,83,.08)', fill: true, tension: .35, borderWidth: 2.5, pointRadius: m.days > 14 ? 0 : 3, pointHoverRadius: 5, pointBackgroundColor: '#34A853' }
+        ]
       },
-      options: options
-    });
-  }
-
-  function renderActivity() {
-    var list = $('activity-list');
-    clear(list);
-    var rows = state.tickets.slice().sort(function (a, b) {
-      return String(b.Updated).localeCompare(String(a.Updated));
-    }).slice(0, 8);
-    $('activity-empty').hidden = rows.length > 0;
-    list.hidden = rows.length === 0;
-    rows.forEach(function (ticket) {
-      var li = el('li');
-      var link = el('a');
-      link.href = '#ticket/' + ticket.ID;
-      var chip = statusChip(ticket.Status);
-      var body = el('span');
-      body.appendChild(el('span', 'act-title', ticket.Title || ticket.ID));
-      var meta = el('span', 'act-meta', ticket.ID + ' · ' + (ticket.Assignee || 'Unassigned'));
-      meta.style.display = 'block';
-      body.appendChild(meta);
-      link.appendChild(chip);
-      link.appendChild(body);
-      link.appendChild(el('span', 'act-time', relativeTime(ticket.Updated)));
-      li.appendChild(link);
-      list.appendChild(li);
-    });
-  }
-
-  function renderMermaid() {
-    if (state.mermaidDone) return;
-    var target = $('arch-mermaid');
-    var fallback = $('arch-fallback');
-    if (typeof mermaid === 'undefined') {
-      target.hidden = true;
-      fallback.hidden = false;
-      return;
-    }
-    var source = [
-      'flowchart LR',
-      '  User[Workspace user]',
-      '  Web[Web console]',
-      '  Chat[Google Chat]',
-      '  API[Ticket service]',
-      '  Sheet[(Google Sheets)]',
-      '  Gem[Gemini]',
-      '  User --> Web',
-      '  User --> Chat',
-      '  Web --> API',
-      '  Chat --> API',
-      '  API --> Sheet',
-      '  API --> Gem'
-    ].join('\n');
-    try {
-      mermaid.initialize({
-        startOnLoad: false,
-        securityLevel: 'strict',
-        theme: 'base',
-        themeVariables: {
-          primaryColor: '#e8f0fe',
-          primaryTextColor: '#202124',
-          primaryBorderColor: '#1a73e8',
-          lineColor: '#5f6368',
-          fontFamily: 'Roboto, Arial, sans-serif'
+      options: opts({
+        interaction: { mode: 'index', intersect: false },
+        scales: {
+          x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 8 } },
+          y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: grid }, border: { display: false } }
         }
-      });
-      mermaid.render('gsdArch' + Date.now(), source).then(function (result) {
-        target.innerHTML = result.svg;
-        target.hidden = false;
-        fallback.hidden = true;
-        state.mermaidDone = true;
-      }).catch(function () {
-        target.hidden = true;
-        fallback.hidden = false;
-      });
-    } catch (e) {
-      target.hidden = true;
-      fallback.hidden = false;
-    }
-  }
-
-  function statusChip(status) {
-    var kind = status === 'IN_PROGRESS' ? 'progress' : String(status || '').toLowerCase();
-    var chip = el('span', 'chip ' + kind);
-    chip.appendChild(el('span', 'dot'));
-    chip.appendChild(document.createTextNode(STATUS_LABEL[status] || status || 'Unknown'));
-    return chip;
-  }
-
-  function priorityChip(priority) {
-    var chip = el('span', 'chip ' + String(priority || '').toLowerCase());
-    chip.appendChild(el('span', 'dot'));
-    chip.appendChild(document.createTextNode(PRIORITY_LABEL[priority] || priority || 'Unset'));
-    return chip;
-  }
-
-  function ensureFormOptions() {
-    fillSelect('ticket-category', state.config.categories || [], 'Let Gemini classify', false);
-    fillSelect('ticket-priority', state.config.priorities || [], 'Let Gemini set priority', true);
-    fillSelect('f-status', state.config.statuses || [], 'Any status', true);
-    fillSelect('f-priority', state.config.priorities || [], 'Any priority', true);
-    fillSelect('f-category', state.config.categories || [], 'Any category', false);
-  }
-
-  function fillSelect(id, values, placeholder, useLabels) {
-    var select = $(id);
-    if (!select) return;
-    var current = select.value;
-    var wanted = [''].concat(values);
-    var have = Array.prototype.map.call(select.options, function (opt) { return opt.value; });
-    if (have.join('|') === wanted.join('|')) return;
-    clear(select);
-    var first = el('option', '', placeholder);
-    first.value = '';
-    select.appendChild(first);
-    values.forEach(function (value) {
-      var opt = el('option', '', useLabels ? (PRIORITY_LABEL[value] || STATUS_LABEL[value] || value) : value);
-      opt.value = value;
-      select.appendChild(opt);
+      })
     });
-    select.value = wanted.indexOf(current) !== -1 ? current : '';
+
+    var pr = cfg().priorities;
+    var prData = pr.map(function (p) { return m.activeByPriority[p]; });
+    var hasActive = prData.some(function (v) { return v > 0; });
+    mountChart('ch-priority', {
+      type: 'doughnut',
+      data: {
+        labels: pr.map(function (p) { return p + ' · ' + (PRIORITY_LABEL[p] || ''); }),
+        datasets: [{ data: hasActive ? prData : [1], backgroundColor: hasActive ? pr.map(function (p) { return PRIORITY_COLOR[p]; }) : [cssVar('--surface-container-highest')], borderColor: surface, borderWidth: 3, hoverOffset: 6 }]
+      },
+      options: opts({ cutout: '72%', plugins: Object.assign({}, base.plugins, { tooltip: Object.assign({}, base.plugins.tooltip, { enabled: hasActive }) }) })
+    });
+
+    var st = cfg().statuses;
+    mountChart('ch-status', {
+      type: 'bar',
+      data: { labels: st.map(function (s) { return STATUS_LABEL[s] || s; }), datasets: [{ label: 'Tickets', data: st.map(function (s) { return m.byStatus[s] || 0; }), backgroundColor: st.map(function (s) { return STATUS_COLOR[s]; }), borderRadius: 8, borderSkipped: false, maxBarThickness: 40 }] },
+      options: opts({ scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: grid }, border: { display: false } } } })
+    });
+
+    var cats = cfg().categories;
+    mountChart('ch-category', {
+      type: 'bar',
+      data: { labels: cats, datasets: [{ label: 'Opened', data: cats.map(function (c) { return m.byCategory[c] || 0; }), backgroundColor: cats.map(function (c, i) { return SERIES[i % SERIES.length]; }), borderRadius: 8, borderSkipped: false, maxBarThickness: 22 }] },
+      options: opts({ indexAxis: 'y', scales: { x: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: grid }, border: { display: false } }, y: { grid: { display: false } } } })
+    });
   }
 
-  function showFieldError(fieldId, errorId, message) {
-    var field = $(fieldId);
-    var node = $(errorId);
-    if (!message) {
-      field.classList.remove('is-invalid');
-      node.hidden = true;
-      node.textContent = '';
-      return;
-    }
-    field.classList.add('is-invalid');
-    node.hidden = false;
-    node.textContent = message;
+  /* ------------------------------------------------------------ REGISTER */
+  function renderRegister() {
+    var view = $('view-register');
+    if (view.getAttribute('data-built') === '1') { syncRegisterSuccess(); return; }
+    view.setAttribute('data-built', '1');
+    var sla = cfg().slaHours;
+    view.innerHTML =
+      '<div class="page-head"><div><p class="eyebrow">New request</p>' +
+        '<h1 class="page-title" id="h-register">Register a ticket</h1>' +
+        '<p class="page-lede">Describe the problem in plain language. Gemini sets the priority, category and summary unless you choose them.</p></div></div>' +
+      '<div class="register-layout">' +
+        '<div class="form-card">' +
+          '<div id="register-form-wrap">' +
+          '<h2 class="card-title">Ticket details</h2><p class="card-sub">Fields marked <span style="color:var(--error)">*</span> are required.</p>' +
+          '<form id="register-form" novalidate>' +
+            field('title', 'Title', '<input id="f-title" name="title" type="text" maxlength="180" placeholder=" " required aria-required="true" autocomplete="off" aria-describedby="s-title">', 'A short summary a teammate can scan, e.g. “VPN drops every 10 minutes”.', 180, true) +
+            field('description', 'Description', '<textarea id="f-description" name="description" maxlength="8000" placeholder=" " required aria-required="true" aria-describedby="s-description"></textarea>', 'What happened, who is affected, and what you already tried.', 8000, true) +
+            field('requesterEmail', 'Requester email', '<input id="f-requesterEmail" name="requesterEmail" type="email" maxlength="254" placeholder=" " autocomplete="email" aria-describedby="s-requesterEmail">', 'Optional. Leave blank to file as your signed-in account.', 0, false, 'mail') +
+            '<div class="field-row">' +
+              selectField('category', 'Category', [['', 'Let Gemini decide']].concat(cfg().categories.map(function (c) { return [c, c]; })), 'Optional override.') +
+              selectField('priority', 'Priority', [['', 'Let Gemini decide']].concat(cfg().priorities.map(function (p) { return [p, p + ' · ' + (PRIORITY_LABEL[p] || '') + ' (' + (sla[p] || '?') + 'h SLA)']; })), 'Optional. Changes the SLA deadline.') +
+            '</div>' +
+            '<div class="form-actions">' +
+              '<button type="submit" class="btn filled" id="register-submit">' + icon('send') + 'Submit ticket</button>' +
+              '<button type="reset" class="btn text">Clear form</button>' +
+              '<span class="muted" style="margin-left:auto;font-size:12px">Ctrl + Enter to submit</span>' +
+            '</div>' +
+            '<p class="support" id="register-status" role="status" style="padding-left:0"></p>' +
+          '</form></div>' +
+          '<div id="register-success" hidden></div>' +
+        '</div>' +
+        '<aside class="grid" style="gap:16px">' +
+          '<div class="gemini-card"><div class="gemini-head">' + geminiSpark() + 'What Gemini does</div>' +
+            '<ol class="steps">' +
+              step('bg-blue', 'sell', 'Classifies', 'Picks Hardware, Software, Network, Access or Other.') +
+              step('bg-red', 'priority_high', 'Prioritises', 'Sets P1–P4 from impact and urgency in your text.') +
+              step('bg-green', 'short_text', 'Summarises', 'Writes a one-line summary for the queue.') +
+            '</ol></div>' +
+          '<div class="card outlined"><h2 class="card-title" style="margin-bottom:8px">Response targets</h2>' +
+            '<table class="sla-table"><tbody>' + cfg().priorities.map(function (p) {
+              return '<tr><td>' + priorityPill(p, true) + '</td><td>' + (sla[p] || '—') + ' hours</td></tr>';
+            }).join('') + '</tbody></table></div>' +
+          '<div class="card"><h2 class="card-title" style="margin-bottom:8px">Tips for a fast fix</h2>' +
+            '<ul class="insights">' +
+              '<li>' + icon('error') + '<span>Paste the exact error message.</span></li>' +
+              '<li>' + icon('groups') + '<span>Say how many people are blocked.</span></li>' +
+              '<li>' + icon('history') + '<span>Mention what changed recently.</span></li>' +
+            '</ul></div>' +
+        '</aside>' +
+      '</div>';
+    bindRegister();
+    syncRegisterSuccess();
   }
 
-  function clientErrors(form) {
-    var errors = [];
-    var title = (form.title || '').trim();
-    var description = (form.description || '').trim();
-    var email = (form.requesterEmail || '').trim();
-    if (!title) errors.push({ field: 'title', message: 'Title is required.' });
-    else if (title.length < 3) errors.push({ field: 'title', message: 'Title must be at least 3 characters.' });
-    if (!description) errors.push({ field: 'description', message: 'Description is required.' });
-    else if (description.length < 8) errors.push({ field: 'description', message: 'Description must be at least 8 characters.' });
-    if (email && !/^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/.test(email)) {
-      errors.push({ field: 'requesterEmail', message: 'Enter a valid requester email.' });
-    }
+  function field(name, label, control, help, max, required, lead) {
+    return '<div class="field' + (lead ? ' has-lead' : '') + '" id="w-' + name + '"><div class="field-box">' + (lead ? icon(lead, 'lead') : '') + control +
+      '<label class="float" for="f-' + name + '">' + esc(label) + (required ? ' <span class="req">*</span>' : '') + '</label></div>' +
+      '<div class="support" id="s-' + name + '"><span class="msg">' + esc(help) + '</span>' + (max ? '<span class="counter" id="c-' + name + '">0 / ' + max + '</span>' : '') + '</div></div>';
+  }
+  function selectField(name, label, options, help) {
+    return '<div class="field" id="w-' + name + '"><div class="field-box"><select id="f-' + name + '" name="' + name + '" aria-describedby="s-' + name + '">' +
+      options.map(function (o) { return '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>'; }).join('') +
+      '</select><label class="float" for="f-' + name + '">' + esc(label) + '</label>' + icon('arrow_drop_down', 'chev') + '</div>' +
+      '<div class="support" id="s-' + name + '"><span class="msg">' + esc(help) + '</span></div></div>';
+  }
+
+  function validateForm(values) {
+    var errors = {};
+    if (!values.title) errors.title = 'Enter a title.';
+    else if (values.title.length < 3) errors.title = 'Use at least 3 characters.';
+    if (!values.description) errors.description = 'Describe the problem.';
+    else if (values.description.length < 8) errors.description = 'Use at least 8 characters.';
+    if (values.requesterEmail && !/^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/.test(values.requesterEmail)) errors.requesterEmail = 'Enter a valid email, like name@company.com.';
     return errors;
   }
-
-  function applyFormErrors(errors) {
-    var map = { title: ['field-title', 'title-error'], description: ['field-description', 'description-error'], requesterEmail: ['field-requester', 'requester-error'], category: ['field-category', 'category-error'], priority: ['field-priority', 'priority-error'] };
-    Object.keys(map).forEach(function (key) { showFieldError(map[key][0], map[key][1], ''); });
-    (errors || []).forEach(function (item) {
-      var pair = map[item.field];
-      if (pair) showFieldError(pair[0], pair[1], item.message);
-    });
-    if (errors && errors.length) {
-      var first = $(map[errors[0].field] ? map[errors[0].field][0] : 'field-title').querySelector('input, textarea, select');
-      if (first) first.focus();
-    }
+  var FIELD_HELP = {};
+  function showFieldError(name, message) {
+    var wrap = $('w-' + name);
+    if (!wrap) return;
+    var msg = wrap.querySelector('.support .msg');
+    if (!(name in FIELD_HELP)) FIELD_HELP[name] = msg.textContent;
+    wrap.classList.toggle('invalid', !!message);
+    msg.textContent = message || FIELD_HELP[name];
+    var input = $('f-' + name);
+    if (input) input.setAttribute('aria-invalid', message ? 'true' : 'false');
   }
 
-  function readRegisterForm() {
+  function bindRegister() {
+    var form = $('register-form');
+    ['title', 'description'].forEach(function (n) {
+      var input = $('f-' + n), counter = $('c-' + n);
+      input.addEventListener('input', function () {
+        counter.textContent = input.value.length + ' / ' + input.maxLength;
+        if ($('w-' + n).classList.contains('invalid')) showFieldError(n, validateForm(readForm())[n]);
+      });
+    });
+    $('f-requesterEmail').addEventListener('blur', function () { showFieldError('requesterEmail', validateForm(readForm()).requesterEmail); });
+    form.addEventListener('keydown', function (e) { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); submitRegister(); } });
+    form.addEventListener('reset', function () {
+      setTimeout(function () {
+        ['title', 'description', 'requesterEmail'].forEach(function (n) { showFieldError(n, ''); });
+        $('c-title').textContent = '0 / 180'; $('c-description').textContent = '0 / 8000';
+        $('register-status').textContent = '';
+      }, 0);
+    });
+    form.addEventListener('submit', function (e) { e.preventDefault(); submitRegister(); });
+  }
+
+  function readForm() {
     return {
-      title: $('ticket-title').value,
-      description: $('ticket-description').value,
-      requesterEmail: $('requester-email').value,
-      category: $('ticket-category').value,
-      priority: $('ticket-priority').value
+      title: $('f-title').value.trim(),
+      description: $('f-description').value.trim(),
+      requesterEmail: $('f-requesterEmail').value.trim(),
+      category: $('f-category').value,
+      priority: $('f-priority').value
     };
   }
 
-  function renderRegister() {
-    ensureFormOptions();
-  }
-
-  function showRegisterSuccess(payload) {
-    var ticket = payload.ticket || {};
-    var classification = payload.classification || {};
-    $('register-form').hidden = true;
-    var box = $('register-success');
-    clear(box);
-    box.hidden = false;
-    var mark = el('div', 'success-mark');
-    mark.setAttribute('aria-hidden', 'true');
-    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    path.setAttribute('fill', 'currentColor');
-    path.setAttribute('d', 'M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z');
-    svg.appendChild(path);
-    mark.appendChild(svg);
-    box.appendChild(mark);
-    box.appendChild(el('h2', '', 'Ticket ' + (ticket.ID || '') + ' filed'));
-    box.appendChild(el('p', 'lede', classificationCopy(classification)));
-    var dl = el('dl', 'kv');
-    [
-      ['Ticket', ticket.ID || '—'],
-      ['Status', STATUS_LABEL[ticket.Status] || ticket.Status || '—'],
-      ['Priority', PRIORITY_LABEL[ticket.Priority] || ticket.Priority || '—'],
-      ['Category', ticket.Category || '—'],
-      ['Requester', ticket.Requester || '—'],
-      ['SLA', formatWhen(ticket.SLA_Due)]
-    ].forEach(function (pair) {
-      dl.appendChild(el('dt', '', pair[0]));
-      dl.appendChild(el('dd', '', pair[1]));
-    });
-    box.appendChild(dl);
-    if (ticket.GeminiSummary) {
-      var callout = el('div', 'callout');
-      callout.appendChild(el('h3', '', 'Gemini summary'));
-      callout.appendChild(el('p', '', ticket.GeminiSummary));
-      box.appendChild(callout);
-    }
-    var actions = el('div', 'form-actions');
-    var open = el('button', 'btn btn-primary', 'Open ticket');
-    open.type = 'button';
-    open.addEventListener('click', function () { navigate('detail', ticket.ID); });
-    var another = el('button', 'btn', 'File another');
-    another.type = 'button';
-    another.addEventListener('click', resetRegisterForm);
-    actions.appendChild(open);
-    actions.appendChild(another);
-    box.appendChild(actions);
-  }
-
-  function classificationCopy(classification) {
-    var priority = classification.prioritySource === 'operator'
-      ? 'Priority was set from your hint.'
-      : 'Gemini chose the priority.';
-    var category = classification.categorySource === 'operator'
-      ? 'Category was set from your override.'
-      : 'Gemini chose the category.';
-    return priority + ' ' + category;
-  }
-
-  function resetRegisterForm() {
-    $('register-form').reset();
-    $('register-form').hidden = false;
-    $('register-success').hidden = true;
-    applyFormErrors([]);
-    $('ticket-title').focus();
-  }
-
-  function submitRegister(event) {
-    event.preventDefault();
-    var form = readRegisterForm();
-    var errors = clientErrors(form);
-    applyFormErrors(errors);
-    if (errors.length) return;
-    var button = $('register-submit');
-    button.disabled = true;
-    button.textContent = 'Filing ticket…';
-    runServer('createTicketFromForm', [form]).then(function (payload) {
-      button.disabled = false;
-      button.textContent = 'File ticket';
-      if (!payload || payload.ok === false) {
-        if (payload && payload.errors) applyFormErrors(payload.errors);
-        toast((payload && payload.error) || 'Could not file the ticket.', 'error');
-        return;
+  function submitRegister() {
+    var values = readForm();
+    var errors = validateForm(values);
+    ['title', 'description', 'requesterEmail'].forEach(function (n) { showFieldError(n, errors[n]); });
+    var first = ['title', 'description', 'requesterEmail'].filter(function (n) { return errors[n]; })[0];
+    if (first) { $('f-' + first).focus(); $('register-status').textContent = 'Fix the highlighted fields, then submit again.'; return; }
+    var btn = $('register-submit');
+    btn.disabled = true;
+    btn.innerHTML = icon('progress_activity', 'spin-on-busy') + 'Gemini is triaging…';
+    btn.querySelector('.icon').style.animation = 'spin 900ms linear infinite';
+    $('register-status').textContent = '';
+    runServer('createTicketFromForm', [values]).then(function (res) {
+      if (!res || !res.ok) {
+        (res && res.errors || []).forEach(function (er) { showFieldError(er.field, er.message); });
+        throw new Error((res && res.error) || 'The ticket wasn’t created.');
       }
-      upsertTicket(payload.ticket);
-      showRegisterSuccess(payload);
-      if (payload.warning) toast(payload.warning, 'error');
-      else toast('Filed ' + payload.ticket.ID, 'success');
-      refreshDashboard();
-    }, function (err) {
-      button.disabled = false;
-      button.textContent = 'File ticket';
-      toast(err.message, 'error');
+      state.lastCreated = res;
+      $('register-form').reset();
+      syncRegisterSuccess();
+      snackbar('Ticket ' + res.ticket.ID + ' filed', { action: 'View', onAction: function () { navigate('detail', res.ticket.ID); } });
+      if (res.warning) snackbar(res.warning, { error: true });
+      refreshData({ keepDetail: true });
+    }).catch(function (err) {
+      $('register-status').textContent = err.message;
+      snackbar(err.message, { error: true });
+    }).then(function () {
+      btn.disabled = false;
+      btn.innerHTML = icon('send') + 'Submit ticket';
     });
   }
 
-  function resetFilters() {
-    $('q').value = '';
-    $('f-status').value = '';
-    $('f-priority').value = '';
-    $('f-category').value = '';
-    $('f-assignee').value = '';
-    $('f-from').value = '';
-    $('f-to').value = '';
-    $('f-overdue').checked = false;
-    state.page = 1;
+  function syncRegisterSuccess() {
+    var box = $('register-success'), wrap = $('register-form-wrap');
+    if (!box) return;
+    var res = state.lastCreated;
+    if (!res) { box.hidden = true; wrap.hidden = false; return; }
+    var t = res.ticket || {};
+    var c = res.classification || {};
+    wrap.hidden = true; box.hidden = false;
+    box.innerHTML = '<div class="success"><div class="success-badge">' + icon('check_circle') + '</div>' +
+      '<h2>Ticket filed</h2><span class="id-big">' + esc(t.ID) + '</span>' +
+      '<div class="chip-row" style="justify-content:center">' + priorityPill(t.Priority, true) + statusPill(t.Status) +
+        '<span class="pill outline">' + esc(t.Category || '—') + '</span>' + slaPill(t) + '</div>' +
+      '<div class="gemini-card summary-box"><div class="gemini-head">' + geminiSpark() + 'Gemini summary</div>' +
+        '<p class="gemini-text">' + esc(c.summary || t.GeminiSummary || 'No summary returned.') + '</p>' +
+        '<p class="card-sub" style="margin-top:12px">Priority set by ' + (c.prioritySource === 'operator' ? 'you' : 'Gemini') + ' · Category set by ' + (c.categorySource === 'operator' ? 'you' : 'Gemini') + '</p></div>' +
+      '<div class="form-actions" style="justify-content:center">' +
+        '<button type="button" class="btn filled" data-ticket="' + esc(t.ID) + '">' + icon('open_in_new') + 'Open ticket</button>' +
+        '<button type="button" class="btn outlined" data-action="register-another">' + icon('add') + 'File another</button>' +
+        '<button type="button" class="btn text" data-route="monitor">Go to queue</button>' +
+      '</div></div>';
   }
 
-  function applyPreset(preset) {
-    if (!preset) return;
-    if (preset.reset) resetFilters();
-    if (preset.status != null) $('f-status').value = preset.status;
-    if (preset.overdue != null) $('f-overdue').checked = !!preset.overdue;
-    state.page = 1;
-  }
-
-  function fillAssignees() {
-    var select = $('f-assignee');
-    var current = select.value;
-    var names = [];
-    var seen = {};
-    state.tickets.forEach(function (ticket) {
-      if (!ticket.Assignee || seen[ticket.Assignee]) return;
-      seen[ticket.Assignee] = true;
-      names.push(ticket.Assignee);
-    });
-    names.sort(function (a, b) { return a.localeCompare(b); });
-    clear(select);
-    var all = el('option', '', 'Any assignee');
-    all.value = '';
-    select.appendChild(all);
-    var none = el('option', '', 'Unassigned');
-    none.value = '__none__';
-    select.appendChild(none);
-    names.forEach(function (name) {
-      var opt = el('option', '', name);
-      opt.value = name;
-      select.appendChild(opt);
-    });
-    var keep = current === '' || current === '__none__' || !!seen[current];
-    select.value = keep ? current : '';
-  }
-
-  function filteredTickets() {
-    var q = $('q').value.trim().toLowerCase();
-    var status = $('f-status').value;
-    var priority = $('f-priority').value;
-    var category = $('f-category').value;
-    var assignee = $('f-assignee').value;
-    var from = $('f-from').value;
-    var to = $('f-to').value;
-    var overdue = $('f-overdue').checked;
-    return state.tickets.filter(function (ticket) {
-      if (status && ticket.Status !== status) return false;
-      if (priority && ticket.Priority !== priority) return false;
-      if (category && ticket.Category !== category) return false;
-      if (assignee === '__none__' && ticket.Assignee) return false;
-      if (assignee && assignee !== '__none__' && ticket.Assignee !== assignee) return false;
-      if (overdue && !ticket.slaOverdue) return false;
-      var created = dayKey(ticket.Created);
-      if (from && created && created < from) return false;
-      if (to && created && created > to) return false;
-      if (!q) return true;
-      var hay = [ticket.ID, ticket.Title, ticket.Description, ticket.Requester, ticket.Assignee, ticket.GeminiSummary, ticket.Category, ticket.Priority, ticket.Status].join(' ').toLowerCase();
-      return hay.indexOf(q) !== -1;
-    });
-  }
-
-  function compareTickets(a, b) {
-    var key = state.sortKey;
-    var av = a[key] || '';
-    var bv = b[key] || '';
-    var result = 0;
-    if (key === 'Priority') result = (PRIORITY_RANK[av] || 9) - (PRIORITY_RANK[bv] || 9);
-    else if (key === 'Status') result = (STATUS_RANK[av] || 9) - (STATUS_RANK[bv] || 9);
-    else result = String(av).localeCompare(String(bv), undefined, { numeric: true, sensitivity: 'base' });
-    if (result === 0) result = String(a.ID).localeCompare(String(b.ID));
-    return state.sortDir === 'asc' ? result : -result;
+  /* ------------------------------------------------------------ QUEUE */
+  function applyPreset(name) {
+    var q = state.queue;
+    q.q = ''; q.statuses = []; q.priorities = []; q.category = ''; q.assignee = ''; q.overdue = false; q.from = ''; q.to = ''; q.page = 1;
+    q.sortKey = 'Updated'; q.sortDir = 'desc';
+    var active = cfg().activeStatuses.slice();
+    if (name === 'breached') { q.overdue = true; q.statuses = active; q.sortKey = 'SLA_Due'; q.sortDir = 'asc'; }
+    if (name === 'p1') { q.priorities = ['P1']; q.statuses = active; q.sortKey = 'SLA_Due'; q.sortDir = 'asc'; }
+    if (name === 'unassigned') { q.assignee = '__none__'; q.statuses = active; q.sortKey = 'Priority'; q.sortDir = 'asc'; }
+    if (name === 'resolved') { q.statuses = cfg().resolvedStatuses.slice(); }
+    if (name === 'active' || name === 'risk') { q.statuses = active; q.sortKey = 'SLA_Due'; q.sortDir = 'asc'; }
+    if (name === 'opened') { q.from = dayKey(startOfDay(Date.now()) - (state.rangeDays - 1) * DAY); q.sortKey = 'Created'; q.sortDir = 'desc'; }
+    if (name === 'resolved-range') { q.statuses = cfg().resolvedStatuses.slice(); q.sortKey = 'Updated'; q.sortDir = 'desc'; }
+    state.queueBuilt = false;
   }
 
   function renderMonitor() {
-    if (state.preset) {
-      applyPreset(state.preset);
-      state.preset = null;
+    var view = $('view-monitor');
+    if (!state.queueBuilt || !view.querySelector('#queue-table')) buildQueue(view);
+    syncAssigneeOptions();
+    updateQueue();
+  }
+
+  function buildQueue(view) {
+    var q = state.queue;
+    state.queueBuilt = true;
+    function chips(group, values, labels) {
+      return values.map(function (v) {
+        var on = q[group].indexOf(v) !== -1;
+        return '<button type="button" class="chip" data-chip="' + group + '" data-value="' + esc(v) + '" aria-pressed="' + on + '">' + icon('check', 'check') + esc(labels(v)) + '</button>';
+      }).join('');
     }
-    fillAssignees();
+    view.innerHTML =
+      '<div class="page-head"><div><p class="eyebrow">Operations</p><h1 class="page-title" id="h-monitor">Queue</h1>' +
+        '<p class="page-lede">Filter, sort and open any ticket. Rows with a red edge are past their SLA.</p></div>' +
+        '<div class="head-actions"><button type="button" class="btn outlined" data-action="export">' + icon('download') + 'Export CSV</button>' +
+        '<button type="button" class="btn filled" data-action="create">' + icon('add') + 'Create ticket</button></div></div>' +
+      '<div class="table-card">' +
+        '<div class="table-toolbar" style="display:grid;gap:12px">' +
+          '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">' +
+            '<label class="toolbar-field">' + icon('search') + '<span class="sr-only">Search</span><input id="q" type="search" placeholder="Search ID, title, people, summary" value="' + esc(q.q) + '"></label>' +
+            '<span class="select-chip' + (q.category ? ' active' : '') + '"><label class="sr-only" for="f-cat">Category</label><select id="f-cat"><option value="">All categories</option>' +
+              cfg().categories.map(function (c) { return '<option' + (q.category === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>' + icon('arrow_drop_down') + '</span>' +
+            '<span class="select-chip' + (q.assignee ? ' active' : '') + '"><label class="sr-only" for="f-asg">Assignee</label><select id="f-asg"></select>' + icon('arrow_drop_down') + '</span>' +
+            '<span class="select-chip"><label class="chip-group-label" for="f-from">From</label><input id="f-from" type="date" value="' + esc(q.from) + '" title="Created from"></span>' +
+            '<span class="select-chip"><label class="chip-group-label" for="f-to">To</label><input id="f-to" type="date" value="' + esc(q.to) + '" title="Created to"></span>' +
+            '<button type="button" class="chip" id="f-overdue" aria-pressed="' + q.overdue + '">' + icon('check', 'check') + icon('running_with_errors') + 'Overdue only</button>' +
+            '<button type="button" class="btn text sm" id="clear-filters">' + icon('filter_alt_off') + 'Clear</button>' +
+          '</div>' +
+          '<div class="chip-row"><span class="chip-group-label">Status</span>' + chips('statuses', cfg().statuses, function (s) { return STATUS_LABEL[s] || s; }) +
+            '<span style="width:12px"></span><span class="chip-group-label">Priority</span>' + chips('priorities', cfg().priorities, function (p) { return p + ' · ' + (PRIORITY_LABEL[p] || ''); }) + '</div>' +
+        '</div>' +
+        '<div class="table-toolbar" style="border-bottom:1px solid var(--outline-variant);padding-top:8px;padding-bottom:8px">' +
+          '<p id="queue-count" role="status" class="muted">Loading…</p>' +
+          '<div style="display:flex;align-items:center;gap:4px"><button type="button" class="icon-btn sm" id="density-btn" aria-pressed="' + q.dense + '" aria-label="Toggle compact rows" data-tip="Density">' + icon('density_medium') + '</button></div>' +
+        '</div>' +
+        '<div class="table-scroll"><table class="data' + (q.dense ? ' dense' : '') + '" id="queue-table"><caption class="sr-only">Service desk queue</caption><thead><tr>' +
+          [['ID', 'ID'], ['Title', 'Ticket'], ['Status', 'Status'], ['Priority', 'Priority'], ['Category', 'Category'], ['Assignee', 'Assignee'], ['Updated', 'Updated'], ['SLA_Due', 'SLA']].map(function (c) {
+            return '<th scope="col" data-col="' + c[0] + '"' + (c[0] === 'Category' ? ' class="col-cat"' : '') + '><button type="button" data-sort="' + c[0] + '">' + esc(c[1]) + icon('arrow_downward') + '</button></th>';
+          }).join('') +
+        '</tr></thead><tbody id="queue-body"></tbody></table></div>' +
+        '<div id="queue-empty" hidden></div>' +
+        '<div class="pager"><label>Rows per page<select id="page-size">' + [10, 25, 50, 100].map(function (n) { return '<option' + (q.pageSize === n ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></label>' +
+          '<span id="page-info">—</span>' +
+          '<button type="button" class="icon-btn sm" id="page-first" aria-label="First page">' + icon('first_page') + '</button>' +
+          '<button type="button" class="icon-btn sm" id="page-prev" aria-label="Previous page">' + icon('chevron_left') + '</button>' +
+          '<button type="button" class="icon-btn sm" id="page-next" aria-label="Next page">' + icon('chevron_right') + '</button>' +
+          '<button type="button" class="icon-btn sm" id="page-last" aria-label="Last page">' + icon('last_page') + '</button>' +
+        '</div>' +
+      '</div>';
+    bindQueue(view);
+  }
+
+  function bindQueue(view) {
+    var q = state.queue;
+    var onSearch = debounce(function () { q.q = $('q').value.trim(); q.page = 1; updateQueue(); }, 160);
+    $('q').addEventListener('input', onSearch);
+    $('f-cat').addEventListener('change', function (e) { q.category = e.target.value; e.target.parentNode.classList.toggle('active', !!q.category); q.page = 1; updateQueue(); });
+    $('f-asg').addEventListener('change', function (e) { q.assignee = e.target.value; e.target.parentNode.classList.toggle('active', !!q.assignee); q.page = 1; updateQueue(); });
+    $('f-from').addEventListener('change', function (e) { q.from = e.target.value; q.page = 1; updateQueue(); });
+    $('f-to').addEventListener('change', function (e) { q.to = e.target.value; q.page = 1; updateQueue(); });
+    $('f-overdue').addEventListener('click', function (e) { q.overdue = !q.overdue; e.currentTarget.setAttribute('aria-pressed', q.overdue); q.page = 1; updateQueue(); });
+    $('clear-filters').addEventListener('click', function () { applyPreset('none'); renderMonitor(); $('q').focus(); });
+    $('page-size').addEventListener('change', function (e) { q.pageSize = Number(e.target.value) || 25; q.page = 1; updateQueue(); });
+    $('page-first').addEventListener('click', function () { q.page = 1; updateQueue(); });
+    $('page-prev').addEventListener('click', function () { q.page = Math.max(1, q.page - 1); updateQueue(); });
+    $('page-next').addEventListener('click', function () { q.page++; updateQueue(); });
+    $('page-last').addEventListener('click', function () { q.page = 1e9; updateQueue(); });
+    $('density-btn').addEventListener('click', function (e) { q.dense = !q.dense; e.currentTarget.setAttribute('aria-pressed', q.dense); $('queue-table').classList.toggle('dense', q.dense); });
+    view.querySelectorAll('[data-chip]').forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        var group = chip.getAttribute('data-chip'), value = chip.getAttribute('data-value');
+        var list = q[group], i = list.indexOf(value);
+        if (i === -1) list.push(value); else list.splice(i, 1);
+        chip.setAttribute('aria-pressed', i === -1);
+        q.page = 1; updateQueue();
+      });
+    });
+    view.querySelectorAll('[data-sort]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var key = btn.getAttribute('data-sort');
+        if (q.sortKey === key) q.sortDir = q.sortDir === 'asc' ? 'desc' : 'asc';
+        else { q.sortKey = key; q.sortDir = (key === 'Updated' || key === 'Created') ? 'desc' : 'asc'; }
+        updateQueue();
+      });
+    });
+  }
+
+  function syncAssigneeOptions() {
+    var sel = $('f-asg');
+    if (!sel) return;
+    var people = {};
+    state.tickets.forEach(function (t) { if (t.Assignee) people[t.Assignee] = true; });
+    var list = Object.keys(people).sort();
+    if (state.queue.assignee && state.queue.assignee !== '__none__' && list.indexOf(state.queue.assignee) === -1) list.push(state.queue.assignee);
+    sel.innerHTML = '<option value="">Anyone</option><option value="__none__">Unassigned</option>' +
+      list.map(function (p) { return '<option value="' + esc(p) + '">' + esc(nameOf(p)) + ' (' + esc(p) + ')</option>'; }).join('');
+    sel.value = state.queue.assignee;
+    sel.parentNode.classList.toggle('active', !!state.queue.assignee);
+  }
+
+  function filteredTickets() {
+    var q = state.queue;
+    var needle = q.q.toLowerCase();
+    var from = q.from ? new Date(q.from + 'T00:00:00').getTime() : NaN;
+    var to = q.to ? new Date(q.to + 'T23:59:59').getTime() : NaN;
+    var now = Date.now();
+    var rows = state.tickets.filter(function (t) {
+      if (q.statuses.length && q.statuses.indexOf(t.Status) === -1) return false;
+      if (q.priorities.length && q.priorities.indexOf(t.Priority) === -1) return false;
+      if (q.category && t.Category !== q.category) return false;
+      if (q.assignee === '__none__' && t.Assignee) return false;
+      if (q.assignee && q.assignee !== '__none__' && t.Assignee !== q.assignee) return false;
+      if (q.overdue && slaInfo(t, now).kind !== 'breached') return false;
+      var c = ms(t.Created);
+      if (!isNaN(from) && (isNaN(c) || c < from)) return false;
+      if (!isNaN(to) && (isNaN(c) || c > to)) return false;
+      if (needle) {
+        var hay = [t.ID, t.Title, t.Description, t.GeminiSummary, t.Requester, t.Assignee, t.Category].join(' ').toLowerCase();
+        if (hay.indexOf(needle) === -1) return false;
+      }
+      return true;
+    });
+    var dir = q.sortDir === 'asc' ? 1 : -1;
+    var key = q.sortKey;
+    rows.sort(function (a, b) {
+      var av, bv;
+      if (key === 'Priority') { av = PRIORITY_RANK[a.Priority] || 9; bv = PRIORITY_RANK[b.Priority] || 9; }
+      else if (key === 'Status') { av = STATUS_RANK[a.Status] || 9; bv = STATUS_RANK[b.Status] || 9; }
+      else if (key === 'Updated' || key === 'Created' || key === 'SLA_Due') {
+        av = ms(a[key]); bv = ms(b[key]);
+        if (isNaN(av)) av = dir === 1 ? Infinity : -Infinity;
+        if (isNaN(bv)) bv = dir === 1 ? Infinity : -Infinity;
+      } else if (key === 'ID') { av = Number(String(a.ID).replace(/\D/g, '')) || 0; bv = Number(String(b.ID).replace(/\D/g, '')) || 0; }
+      else { av = String(a[key] || '').toLowerCase(); bv = String(b[key] || '').toLowerCase(); }
+      if (av < bv) return -1 * dir;
+      if (av > bv) return 1 * dir;
+      return String(b.ID).localeCompare(String(a.ID));
+    });
+    return rows;
+  }
+
+  function updateQueue() {
     var body = $('queue-body');
-    clear(body);
+    if (!body) return;
+    var q = state.queue;
+    document.querySelectorAll('#queue-table th[data-col]').forEach(function (th) {
+      var col = th.getAttribute('data-col');
+      th.setAttribute('aria-sort', col === q.sortKey ? (q.sortDir === 'asc' ? 'ascending' : 'descending') : 'none');
+    });
     if (!state.loaded) {
-      $('queue-count').textContent = 'Loading the queue…';
-      $('queue-pager').hidden = true;
-      for (var s = 0; s < 6; s++) {
-        var sk = el('tr');
-        var td = el('td');
-        td.colSpan = 9;
-        var bar = el('div', 'sk sk-line');
-        td.appendChild(bar);
-        sk.appendChild(td);
-        body.appendChild(sk);
-      }
+      body.innerHTML = new Array(6).join('<tr><td colspan="8"><div class="sk" style="height:20px;border-radius:6px"></div></td></tr>');
       return;
     }
-    updateSortHeaders();
-    var rows = filteredTickets().sort(compareTickets);
-    var pageSize = Number($('page-size').value) || 25;
-    var pages = Math.max(1, Math.ceil(rows.length / pageSize));
-    if (state.page > pages) state.page = pages;
-    if (state.page < 1) state.page = 1;
-    var start = (state.page - 1) * pageSize;
-    var slice = rows.slice(start, start + pageSize);
-    var noun = rows.length === 1 ? 'ticket' : 'tickets';
-    $('queue-count').textContent = rows.length
-      ? ('Showing ' + (start + 1) + '–' + (start + slice.length) + ' of ' + rows.length + ' ' + noun)
-      : (state.tickets.length ? 'No tickets match these filters' : 'No tickets yet');
-    if (!slice.length) {
-      var failedLoad = !state.tickets.length && !!state.loadError;
-      var empty = el('tr');
-      var cell = el('td');
-      cell.colSpan = 9;
-      var wrap = el('div', 'empty');
-      wrap.appendChild(el('h2', '', state.tickets.length ? 'No tickets match' : (failedLoad ? 'The queue didn’t load' : 'The queue is empty')));
-      wrap.appendChild(el('p', 'lede', state.tickets.length
-        ? 'Clear a filter or search to see the rest of the queue.'
-        : (failedLoad
-          ? 'The service desk API did not respond. Refresh the page, or open the deployed web app.'
-          : 'File a ticket from Register, or wait for one to arrive from Chat.')));
-      var cta = el('button', 'btn btn-primary', state.tickets.length ? 'Clear filters' : (failedLoad ? 'Try again' : 'Register a ticket'));
-      cta.type = 'button';
-      cta.addEventListener('click', function () {
-        if (state.tickets.length) {
-          resetFilters();
-          renderMonitor();
-        } else if (failedLoad) refreshDashboard();
-        else navigate('register');
-      });
-      wrap.appendChild(cta);
-      cell.appendChild(wrap);
-      empty.appendChild(cell);
-      body.appendChild(empty);
-      $('queue-pager').hidden = true;
-      return;
+    var rows = filteredTickets();
+    var pages = Math.max(1, Math.ceil(rows.length / q.pageSize));
+    q.page = clamp(q.page, 1, pages);
+    var start = (q.page - 1) * q.pageSize;
+    var slice = rows.slice(start, start + q.pageSize);
+    var now = Date.now();
+    body.innerHTML = slice.map(function (t) {
+      var overdue = slaInfo(t, now).kind === 'breached';
+      return '<tr data-ticket="' + esc(t.ID) + '" tabindex="0"' + (overdue ? ' class="overdue"' : '') + '>' +
+        '<td><a class="id-link" href="#ticket/' + esc(t.ID) + '" data-ticket="' + esc(t.ID) + '" tabindex="-1">' + esc(t.ID) + '</a></td>' +
+        '<td><div class="cell-title">' + esc(t.Title || '(untitled)') + '</div><div class="cell-sub" title="' + esc(t.GeminiSummary || t.Description || '') + '">' + esc(t.Requester ? 'From ' + nameOf(t.Requester) + ' · ' : '') + esc(t.GeminiSummary || t.Description || '') + '</div></td>' +
+        '<td>' + statusPill(t.Status) + '</td>' +
+        '<td>' + priorityPill(t.Priority) + '</td>' +
+        '<td class="col-cat">' + categoryLabel(t.Category) + '</td>' +
+        '<td><span class="cell-person">' + avatar(t.Assignee) + '<span' + (t.Assignee ? '' : ' class="muted"') + '>' + esc(t.Assignee ? nameOf(t.Assignee) : 'Unassigned') + '</span></span></td>' +
+        '<td class="nowrap" title="' + esc(fmtDate(t.Updated, true)) + '">' + esc(fmtRel(t.Updated)) + '</td>' +
+        '<td>' + slaPill(t) + '</td></tr>';
+    }).join('');
+    var empty = $('queue-empty');
+    empty.hidden = rows.length > 0;
+    if (!rows.length) {
+      empty.innerHTML = state.loadError && !state.tickets.length
+        ? emptyInline('cloud_off', 'Can’t load tickets: ' + state.loadError)
+        : (state.tickets.length ? emptyInline('filter_alt_off', 'No tickets match these filters.') : emptyInline('inbox', 'No tickets yet.'));
     }
-    slice.forEach(function (ticket) {
-      var tr = el('tr');
-      if (ticket.slaOverdue) tr.className = 'is-overdue';
-      tr.addEventListener('click', function (event) {
-        if (event.target.closest && event.target.closest('a')) return;
-        navigate('detail', ticket.ID);
-      });
-      tr.appendChild(idCell(ticket));
-      tr.appendChild(titleCell(ticket));
-      tr.appendChild(chipCell(statusChip(ticket.Status)));
-      tr.appendChild(chipCell(priorityChip(ticket.Priority)));
-      tr.appendChild(textCell(ticket.Category || '—'));
-      tr.appendChild(textCell(ticket.Requester || '—'));
-      tr.appendChild(textCell(ticket.Assignee || 'Unassigned'));
-      tr.appendChild(textCell(relativeTime(ticket.Updated) || '—'));
-      tr.appendChild(slaCell(ticket));
-      body.appendChild(tr);
-    });
-    renderPager(pages);
+    var activeFilters = (q.q ? 1 : 0) + q.statuses.length + q.priorities.length + (q.category ? 1 : 0) + (q.assignee ? 1 : 0) + (q.overdue ? 1 : 0) + (q.from ? 1 : 0) + (q.to ? 1 : 0);
+    $('queue-count').innerHTML = '<b style="color:var(--on-surface);font-weight:500">' + rows.length + '</b> of ' + plural(state.tickets.length, 'ticket') +
+      (activeFilters ? ' · ' + plural(activeFilters, 'filter') + ' on' : '');
+    $('page-info').textContent = rows.length ? (start + 1) + '–' + (start + slice.length) + ' of ' + rows.length : '0 of 0';
+    $('page-first').disabled = $('page-prev').disabled = q.page <= 1;
+    $('page-next').disabled = $('page-last').disabled = q.page >= pages;
   }
 
-  function idCell(ticket) {
-    var td = el('td');
-    var link = el('a', 'id-link', ticket.ID);
-    link.href = '#ticket/' + ticket.ID;
-    link.setAttribute('aria-label', 'Open ' + ticket.ID + (ticket.Title ? ', ' + ticket.Title : ''));
-    td.appendChild(link);
-    return td;
-  }
-
-  function titleCell(ticket) {
-    var td = el('td');
-    td.appendChild(el('div', 'title-main', ticket.Title || '—'));
-    if (ticket.GeminiSummary) td.appendChild(el('div', 'title-sub', ticket.GeminiSummary));
-    return td;
-  }
-
-  function textCell(text) {
-    return el('td', '', text);
-  }
-
-  function chipCell(chip) {
-    var td = el('td');
-    td.appendChild(chip);
-    return td;
-  }
-
-  function slaCell(ticket) {
-    var td = el('td');
-    td.appendChild(document.createTextNode(formatWhen(ticket.SLA_Due)));
-    if (ticket.slaOverdue) {
-      var badge = el('span', 'chip overdue overdue-note', 'Overdue');
-      td.appendChild(badge);
+  function exportCsv() {
+    var rows = filteredTickets();
+    var cols = ['ID', 'Status', 'Priority', 'Category', 'Title', 'Requester', 'Assignee', 'Created', 'Updated', 'SLA_Due', 'GeminiSummary'];
+    var cell = function (v) {
+      var s = String(v == null ? '' : v);
+      if (/^[=+\-@]/.test(s)) s = "'" + s;
+      return '"' + s.replace(/"/g, '""') + '"';
+    };
+    var csv = [cols.join(',')].concat(rows.map(function (t) { return cols.map(function (c) { return cell(t[c]); }).join(','); })).join('\r\n');
+    try {
+      var blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'servicedesk-queue-' + dayKey(Date.now()) + '.csv';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+      snackbar('Exported ' + plural(rows.length, 'ticket') + ' to CSV');
+    } catch (e) {
+      snackbar('This browser blocked the download.', { error: true });
     }
-    return td;
   }
 
-  function updateSortHeaders() {
-    document.querySelectorAll('#queue-table th').forEach(function (th) {
-      var button = th.querySelector('button');
-      if (!button) return;
-      var key = button.getAttribute('data-sort');
-      var active = key === state.sortKey;
-      th.setAttribute('aria-sort', active ? (state.sortDir === 'asc' ? 'ascending' : 'descending') : 'none');
-      var label = button.getAttribute('data-label') || button.textContent.replace(/ [↑↓]$/, '');
-      button.setAttribute('data-label', label);
-      button.textContent = label + (active ? (state.sortDir === 'asc' ? ' ↑' : ' ↓') : '');
-    });
-  }
-
-  function renderPager(pages) {
-    var nav = $('queue-pager');
-    clear(nav);
-    if (pages < 2) {
-      nav.hidden = true;
-      return;
-    }
-    nav.hidden = false;
-    var prev = el('button', 'btn', 'Previous');
-    prev.type = 'button';
-    prev.disabled = state.page === 1;
-    prev.addEventListener('click', function () { state.page -= 1; renderMonitor(); });
-    nav.appendChild(prev);
-    var group = el('div', 'pages');
-    var start = Math.max(1, state.page - 2);
-    var end = Math.min(pages, start + 4);
-    start = Math.max(1, end - 4);
-    for (var i = start; i <= end; i++) {
-      var btn = el('button', 'btn', String(i));
-      btn.type = 'button';
-      if (i === state.page) btn.setAttribute('aria-current', 'page');
-      (function (n) {
-        btn.addEventListener('click', function () { state.page = n; renderMonitor(); });
-      })(i);
-      group.appendChild(btn);
-    }
-    nav.appendChild(group);
-    var next = el('button', 'btn', 'Next');
-    next.type = 'button';
-    next.disabled = state.page === pages;
-    next.addEventListener('click', function () { state.page += 1; renderMonitor(); });
-    nav.appendChild(next);
-  }
-
+  /* ------------------------------------------------------------ DETAIL */
   function loadDetail(id) {
-    if (!id) return;
     state.detailLoading = true;
-    runServer('getTicketDetail', [id]).then(function (payload) {
-      state.detailLoading = false;
-      if (state.route.page !== 'detail' || state.route.id !== id) return;
-      if (!payload || payload.ok === false) {
-        state.detailError = (payload && payload.error) || 'Could not load that ticket.';
-        if (!(state.detail && state.detail.ID === id)) state.detail = null;
-        renderDetail();
-        return;
-      }
-      state.detail = payload.ticket;
-      state.audit = payload.audit || [];
-      state.detailError = '';
-      if (payload.config) state.config = payload.config;
-      upsertTicket(payload.ticket);
-      renderDetail();
-    }, function (err) {
-      state.detailLoading = false;
-      if (state.route.page !== 'detail' || state.route.id !== id) return;
+    renderDetail();
+    runServer('getTicketDetail', [id]).then(function (res) {
+      if (state.route.id !== id) return;
+      if (!res || !res.ok) throw new Error((res && res.error) || 'Ticket not found.');
+      state.detail = res.ticket; state.audit = res.audit || []; state.detailError = '';
+      mergeTicket(res.ticket);
+    }).catch(function (err) {
+      if (state.route.id !== id) return;
       state.detailError = err.message;
+    }).then(function () {
+      if (state.route.id !== id) return;
+      state.detailLoading = false;
       renderDetail();
     });
   }
 
-  function reloadAudit(id) {
-    runServer('listAuditForTicket', [id]).then(function (payload) {
-      if (!payload || payload.ok === false) {
-        toast((payload && payload.error) || 'Could not load activity.', 'error');
-        return;
-      }
-      if (state.route.id !== id) return;
-      state.audit = payload.entries || [];
-      renderDetail();
-    }, function (err) { toast(err.message, 'error'); });
+  function mergeTicket(ticket) {
+    if (!ticket || !ticket.ID) return;
+    var found = false;
+    state.tickets = state.tickets.map(function (t) { if (t.ID === ticket.ID) { found = true; return ticket; } return t; });
+    if (!found) state.tickets.unshift(ticket);
+    updateChrome();
   }
 
   function renderDetail() {
-    var root = $('detail-root');
+    var view = $('view-detail');
     var id = state.route.id;
-    clear(root);
+    var crumbs = '<nav class="crumbs" aria-label="Breadcrumb"><a href="#monitor" data-route="monitor">Queue</a>' + icon('chevron_right') + '<span>' + esc(id || 'Ticket') + '</span></nav>';
     if (!id) {
-      var empty = el('div', 'card empty');
-      empty.appendChild(el('h1', '', 'Ticket'));
-      empty.appendChild(el('p', 'lede', 'Open a row in the queue to assign it, change status, or read the audit history.'));
-      var go = el('button', 'btn btn-primary', 'Open queue');
-      go.type = 'button';
-      go.addEventListener('click', function () { navigate('monitor'); });
-      empty.appendChild(go);
-      root.appendChild(empty);
+      var recent = state.tickets.slice().sort(function (a, b) { return (ms(b.Updated) || 0) - (ms(a.Updated) || 0); }).slice(0, 6);
+      view.innerHTML = crumbs + '<div class="page-head"><div><h1 class="page-title" id="h-detail">Open a ticket</h1><p class="page-lede">Enter a ticket ID, or pick one you worked on recently.</p></div></div>' +
+        '<div class="grid g-1-1"><form class="card outlined" id="open-id-form"><div class="field has-lead" style="margin-bottom:12px"><div class="field-box">' + icon('confirmation_number', 'lead') +
+          '<input id="f-open-id" type="text" placeholder=" " autocomplete="off" spellcheck="false" aria-describedby="s-open-id"><label class="float" for="f-open-id">Ticket ID</label></div>' +
+          '<div class="support" id="s-open-id"><span class="msg">Format INC-000123</span></div></div>' +
+          '<button type="submit" class="btn filled">' + icon('arrow_forward') + 'Open</button></form>' +
+        '<div class="card"><h2 class="card-title" style="margin-bottom:8px">Recently updated</h2>' + (recent.length ? '<ul class="list">' + recent.map(recentItem).join('') + '</ul>' : emptyInline('inbox', 'No tickets yet.')) + '</div></div>';
+      $('open-id-form').addEventListener('submit', function (e) {
+        e.preventDefault();
+        var v = normalizeId($('f-open-id').value) || normalizeId('INC-' + String($('f-open-id').value).replace(/\D/g, '').padStart(6, '0'));
+        if (!v || !$('f-open-id').value.trim()) { $('s-open-id').querySelector('.msg').textContent = 'Enter an ID like INC-000123.'; $('s-open-id').parentNode.classList.add('invalid'); return; }
+        navigate('detail', v);
+      });
       return;
     }
-    var ticket = (state.detail && state.detail.ID === id) ? state.detail : findTicket(id);
-    if (!ticket) {
-      if (state.detailError) {
-        var failed = el('div', 'card empty');
-        failed.appendChild(el('h1', '', id));
-        failed.appendChild(el('p', 'lede', state.detailError));
-        var back = el('button', 'btn', 'Back to queue');
-        back.type = 'button';
-        back.addEventListener('click', function () { navigate('monitor'); });
-        failed.appendChild(back);
-        root.appendChild(failed);
+    var t = state.detail && state.detail.ID === id ? state.detail : state.tickets.filter(function (x) { return x.ID === id; })[0];
+    if (!t) {
+      if (state.detailLoading || !state.loaded) {
+        view.innerHTML = crumbs + '<div class="sk" style="height:40px;width:50%;margin-bottom:24px"></div><div class="detail-layout"><div><div class="sk" style="height:220px"></div><div class="sk" style="height:180px"></div></div><div><div class="sk" style="height:300px"></div></div></div>';
         return;
       }
-      root.appendChild(detailSkeleton(id));
+      view.innerHTML = crumbs + '<h1 class="sr-only" id="h-detail">Ticket not found</h1>' + emptyState('search_off', 'Ticket not found', state.detailError || ('No ticket matches ' + id + '.'), '<button type="button" class="btn filled" data-route="monitor">Back to queue</button>');
       return;
     }
-    root.appendChild(detailView(ticket));
-  }
+    var s = slaInfo(t);
+    var ringColor = s.kind === 'breached' ? '#EA4335' : (s.kind === 'risk' ? '#FBBC04' : (s.kind === 'done' ? (s.met ? '#34A853' : '#EA4335') : '#4285F4'));
+    var C = 2 * Math.PI * 30;
+    var sug = state.suggestion[id];
+    var suggesting = state.suggestLoading === id;
+    var statuses = cfg().statuses;
 
-  function detailSkeleton(id) {
-    var card = el('div', 'card');
-    card.appendChild(el('h1', '', id));
-    card.appendChild(el('p', 'lede', 'Loading ticket…'));
-    for (var i = 0; i < 4; i++) card.appendChild(el('div', 'sk sk-line'));
-    return card;
-  }
+    view.innerHTML = crumbs +
+      '<div class="detail-head"><div style="min-width:0;flex:1">' +
+        '<span class="detail-id">' + esc(t.ID) + '<button type="button" class="icon-btn sm" data-action="copy-link" aria-label="Copy link to this ticket" data-tip="Copy ID">' + icon('content_copy') + '</button></span>' +
+        '<h1 class="detail-title" id="h-detail">' + esc(t.Title || '(untitled)') + '</h1>' +
+        '<div class="chip-row">' + statusPill(t.Status) + priorityPill(t.Priority, true) + '<span class="pill outline">' + icon(CATEGORY_ICON[t.Category] || 'label') + esc(t.Category || 'Uncategorised') + '</span>' + slaPill(t) +
+          (state.detailLoading ? '<span class="pill outline">' + icon('sync') + 'Refreshing…</span>' : '') + '</div>' +
+      '</div><div class="head-actions">' +
+        '<button type="button" class="btn gemini" data-action="suggest"' + (suggesting ? ' disabled' : '') + '>' + icon('auto_awesome') + (sug ? 'Ask again' : 'Suggest a fix') + '</button>' +
+        (isActive(t) ? '<button type="button" class="btn tonal" data-status="RESOLVED">' + icon('task_alt') + 'Resolve</button>' : '<button type="button" class="btn outlined" data-status="OPEN">' + icon('replay') + 'Reopen</button>') +
+      '</div></div>' +
+      (state.detailError ? '<div class="banner warn">' + icon('warning') + '<div class="grow">' + esc(state.detailError) + '</div></div>' : '') +
+      '<div class="detail-layout"><div>' +
+        (t.GeminiSummary ? '<div class="gemini-card"><div class="gemini-head">' + geminiSpark() + 'Gemini summary</div><p class="gemini-text">' + esc(t.GeminiSummary) + '</p></div>' : '') +
+        '<article class="card outlined"><div class="card-head"><h2 class="card-title">Description</h2><span class="card-sub">Filed ' + esc(fmtDate(t.Created, true)) + '</span></div><p class="desc">' + esc(t.Description || 'No description.') + '</p></article>' +
+        ((sug || suggesting) ? '<div class="gemini-card" id="suggestion"><div class="gemini-head">' + geminiSpark() + 'Suggested fix</div>' +
+          (suggesting ? '<div class="shimmer" style="width:92%"></div><div class="shimmer" style="width:80%"></div><div class="shimmer" style="width:64%"></div>' : '<p class="gemini-text">' + esc(sug) + '</p>' +
+          '<p class="card-sub" style="margin-top:12px">Generated by Gemini. Check it before you act on it.</p>') + '</div>' : '') +
+        '<article class="card outlined"><div class="card-head"><div><h2 class="card-title">Update ticket</h2><p class="card-sub">Changes are saved to Sheets and written to the audit log.</p></div></div>' +
+          '<p class="chip-group-label" style="margin-bottom:8px">Status</p>' +
+          '<div class="segmented" role="group" aria-label="Set status" style="flex-wrap:wrap;height:auto">' + statuses.map(function (st) {
+            return '<button type="button" data-status="' + esc(st) + '" aria-pressed="' + (t.Status === st) + '" style="height:40px">' + icon('check') + esc(STATUS_LABEL[st] || st) + '</button>';
+          }).join('') + '</div>' +
+          '<p class="chip-group-label" style="margin:20px 0 8px">Assignee</p>' +
+          '<form class="assign-row" id="assign-form"><div class="field has-lead"><div class="field-box">' + icon('person', 'lead') +
+            '<input id="f-assignee" type="email" placeholder=" " autocomplete="email" value="' + esc(t.Assignee || '') + '" aria-describedby="s-assignee"><label class="float" for="f-assignee">Assignee email</label></div>' +
+            '<div class="support" id="s-assignee"><span class="msg">Assigning moves the ticket to In progress.</span></div></div>' +
+            '<button type="submit" class="btn filled" style="height:56px">' + icon('person_add') + 'Assign</button></form>' +
+        '</article>' +
+        '<article class="card"><div class="card-head"><div><h2 class="card-title">Activity</h2><p class="card-sub">' + plural(state.audit.length, 'event') + ' from the audit log</p></div></div>' +
+          (state.audit.length ? '<ol class="timeline">' + state.audit.map(function (a) {
+            var meta = ACTION_META[a.Action] || { icon: 'history', label: a.Action || 'Event' };
+            return '<li><span class="tl-icon ' + esc(a.Action) + '">' + icon(meta.icon) + '</span><div><div class="tl-title">' + esc(meta.label) + '</div>' +
+              '<div class="tl-meta">' + esc(a.Actor || 'system') + ' · <span title="' + esc(fmtDate(a.Timestamp, true)) + '">' + esc(fmtRel(a.Timestamp)) + '</span></div>' +
+              (a.Details ? '<div class="tl-detail">' + esc(a.Details) + '</div>' : '') + '</div></li>';
+          }).join('') + '</ol>' : (state.detailLoading ? '<div class="shimmer"></div><div class="shimmer" style="width:70%"></div>' : emptyInline('history', 'No audit entries for this ticket yet.'))) +
+        '</article>' +
+      '</div><div>' +
+        '<article class="card outlined"><h2 class="card-title" style="margin-bottom:16px">SLA</h2><div class="sla-ring">' +
+          '<svg viewBox="0 0 72 72" aria-hidden="true"><circle class="track" cx="36" cy="36" r="30"/><circle class="val" cx="36" cy="36" r="30" stroke="' + ringColor + '" stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' + (C * (1 - (s.pct || 0))).toFixed(1) + '"/></svg>' +
+          '<div><b>' + esc(s.kind === 'done' ? s.label : (s.kind === 'none' ? 'No SLA' : (s.kind === 'breached' ? 'Breached' : fmtDur(s.remaining) + ' left'))) + '</b>' +
+          '<span class="card-sub">' + esc(s.kind === 'breached' ? 'Overdue by ' + fmtDur(s.remaining) : (s.kind === 'none' ? '' : 'Target ' + ((cfg().slaHours || {})[t.Priority] || '?') + 'h for ' + t.Priority)) + '</span></div></div>' +
+          '<dl class="kv" style="margin-top:16px"><dt>Due</dt><dd>' + esc(fmtDate(t.SLA_Due, true)) + '</dd><dt>Elapsed</dt><dd>' + Math.round((s.pct || 0) * 100) + '%</dd></dl></article>' +
+        '<article class="card outlined"><h2 class="card-title" style="margin-bottom:16px">People</h2>' +
+          '<div class="person">' + avatar(t.Requester, 'lg') + '<div><b>' + esc(t.Requester ? nameOf(t.Requester) : 'Unknown') + '</b><span>Requester · ' + esc(t.Requester || '—') + '</span></div></div>' +
+          '<div class="person">' + avatar(t.Assignee, 'lg') + '<div><b>' + esc(t.Assignee ? nameOf(t.Assignee) : 'Unassigned') + '</b><span>Assignee' + (t.Assignee ? ' · ' + esc(t.Assignee) : '') + '</span></div></div></article>' +
+        '<article class="card outlined"><h2 class="card-title" style="margin-bottom:16px">Details</h2><dl class="kv">' +
+          '<dt>ID</dt><dd class="mono">' + esc(t.ID) + '</dd>' +
+          '<dt>Status</dt><dd>' + esc(STATUS_LABEL[t.Status] || t.Status) + '</dd>' +
+          '<dt>Priority</dt><dd>' + esc(t.Priority + (PRIORITY_LABEL[t.Priority] ? ' · ' + PRIORITY_LABEL[t.Priority] : '')) + '</dd>' +
+          '<dt>Category</dt><dd>' + esc(t.Category || '—') + '</dd>' +
+          '<dt>Created</dt><dd>' + esc(fmtDate(t.Created, true)) + '</dd>' +
+          '<dt>Updated</dt><dd>' + esc(fmtDate(t.Updated, true)) + '</dd>' +
+          '<dt>Age</dt><dd>' + esc(isNaN(ms(t.Created)) ? '—' : fmtDur(Date.now() - ms(t.Created))) + '</dd>' +
+        '</dl></article>' +
+      '</div></div>';
 
-  function detailView(ticket) {
-    var grid = el('div', 'detail-grid');
-    var main = el('div');
-    var crumbs = el('nav', 'crumbs');
-    crumbs.setAttribute('aria-label', 'Breadcrumb');
-    var queueLink = el('a', '', 'Queue');
-    queueLink.href = '#monitor';
-    crumbs.appendChild(queueLink);
-    crumbs.appendChild(el('span', '', '/'));
-    crumbs.appendChild(el('span', '', ticket.ID));
-    main.appendChild(crumbs);
-    var heading = el('h1', '', ticket.Title || ticket.ID);
-    main.appendChild(heading);
-    var chips = el('div', 'head-row');
-    chips.appendChild(el('span', 'id-link', ticket.ID));
-    chips.appendChild(statusChip(ticket.Status));
-    chips.appendChild(priorityChip(ticket.Priority));
-    if (ticket.slaOverdue) chips.appendChild(el('span', 'chip overdue', 'Overdue'));
-    var copy = el('button', 'btn btn-quiet', 'Copy ID');
-    copy.type = 'button';
-    copy.addEventListener('click', function () {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(ticket.ID).then(function () {
-          toast('Copied ' + ticket.ID, 'success');
-        }, function () { toast('Could not copy the ticket ID.', 'error'); });
-      } else {
-        toast(ticket.ID, 'info');
-      }
-    });
-    chips.appendChild(copy);
-    main.appendChild(chips);
-    main.appendChild(el('p', 'lede', slaPhrase(ticket)));
-
-    var fields = el('div', 'card');
-    fields.appendChild(el('h2', '', 'Details'));
-    var dl = el('dl', 'kv');
-    [
-      ['Requester', ticket.Requester || '—'],
-      ['Assignee', ticket.Assignee || 'Unassigned'],
-      ['Category', ticket.Category || '—'],
-      ['Opened', formatWhen(ticket.Created)],
-      ['Updated', formatWhen(ticket.Updated)],
-      ['SLA due', formatWhen(ticket.SLA_Due)]
-    ].forEach(function (pair) {
-      dl.appendChild(el('dt', '', pair[0]));
-      dl.appendChild(el('dd', '', pair[1]));
-    });
-    fields.appendChild(dl);
-    fields.appendChild(el('h2', '', 'Description'));
-    fields.appendChild(el('p', 'desc', ticket.Description || 'No description.'));
-    if (ticket.GeminiSummary) {
-      var summary = el('div', 'callout');
-      summary.appendChild(el('h3', '', 'Gemini summary'));
-      summary.appendChild(el('p', '', ticket.GeminiSummary));
-      fields.appendChild(summary);
-    }
-    var suggestion = state.suggestions[ticket.ID];
-    if (suggestion) {
-      var fix = el('div', 'callout good');
-      fix.appendChild(el('h3', '', 'Suggested fix'));
-      fix.appendChild(el('p', '', suggestion));
-      fields.appendChild(fix);
-    }
-    main.appendChild(fields);
-
-    var timelineCard = el('section', 'card');
-    timelineCard.style.marginTop = '12px';
-    var timelineHead = el('div', 'queue-meta');
-    timelineHead.appendChild(el('h2', '', 'Activity'));
-    var refreshAudit = el('button', 'btn btn-quiet', 'Refresh activity');
-    refreshAudit.type = 'button';
-    refreshAudit.addEventListener('click', function () { reloadAudit(ticket.ID); });
-    timelineHead.appendChild(refreshAudit);
-    timelineCard.appendChild(timelineHead);
-    var audit = (state.detail && state.detail.ID === ticket.ID) ? state.audit : [];
-    if (state.detailLoading && (!state.detail || state.detail.ID !== ticket.ID)) {
-      timelineCard.appendChild(el('p', 'lede', 'Loading activity…'));
-    } else if (!audit.length) {
-      timelineCard.appendChild(el('p', 'lede', 'No audit entries for this ticket yet.'));
-    } else {
-      var list = el('ol', 'timeline');
-      audit.forEach(function (entry) {
-        var li = el('li');
-        var rail = el('div', 'rail');
-        rail.appendChild(el('span'));
-        var body = el('div');
-        body.appendChild(el('div', 'tl-title', ACTION_LABEL[entry.Action] || entry.Action || 'Update'));
-        body.appendChild(el('div', 'tl-meta', (entry.Actor || 'unknown') + ' · ' + (formatWhen(entry.Timestamp))));
-        if (entry.Details) body.appendChild(el('div', '', entry.Details));
-        li.appendChild(rail);
-        li.appendChild(body);
-        list.appendChild(li);
-      });
-      timelineCard.appendChild(list);
-    }
-    main.appendChild(timelineCard);
-
-    grid.appendChild(main);
-    grid.appendChild(actionCard(ticket));
-    return grid;
-  }
-
-  function actionCard(ticket) {
-    var aside = el('aside', 'card actions sticky');
-    aside.setAttribute('aria-label', 'Ticket actions');
-    aside.appendChild(el('h2', '', 'Actions'));
-    var assign = el('form', 'inline');
-    assign.noValidate = true;
-    assign.appendChild(el('label', '', 'Assignee'));
-    var label = assign.querySelector('label');
-    label.setAttribute('for', 'assignee-input');
-    label.style.display = 'block';
-    label.style.fontWeight = '500';
-    label.style.marginBottom = '6px';
-    var input = el('input');
-    input.id = 'assignee-input';
-    input.type = 'email';
-    input.placeholder = 'name@company.com';
-    input.autocomplete = 'email';
-    input.value = state.assigneeDraftTicket === ticket.ID && state.assigneeDraft != null
-      ? state.assigneeDraft
-      : (ticket.Assignee || '');
-    input.addEventListener('input', function () {
-      state.assigneeDraft = input.value;
-      state.assigneeDraftTicket = ticket.ID;
-    });
-    assign.appendChild(input);
-    assign.appendChild(el('p', 'hint', 'Assigning also moves the ticket to In progress.'));
-    var assignBtn = el('button', 'btn btn-primary', ticket.Assignee ? 'Reassign' : 'Assign');
-    assignBtn.type = 'submit';
-    assign.appendChild(assignBtn);
-    assign.addEventListener('submit', function (event) {
-      event.preventDefault();
-      var email = input.value.trim();
+    $('assign-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var email = $('f-assignee').value.trim();
+      var wrap = $('s-assignee').parentNode;
       if (!/^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/.test(email)) {
-        toast('Enter a valid assignee email.', 'error');
-        input.focus();
+        wrap.classList.add('invalid'); $('s-assignee').querySelector('.msg').textContent = 'Enter a valid email address.'; $('f-assignee').focus(); return;
+      }
+      wrap.classList.remove('invalid');
+      mutate('assignTicketFromForm', [t.ID, email], 'Assigned to ' + email);
+    });
+  }
+
+  function mutate(method, args, okMessage) {
+    var id = args[0];
+    return runServer(method, args).then(function (res) {
+      if (!res || !res.ok) throw new Error((res && res.error) || 'The change wasn’t saved.');
+      state.detail = res.ticket;
+      mergeTicket(res.ticket);
+      snackbar(okMessage);
+      if (state.route.id === id) { renderDetail(); loadDetail(id); }
+    }).catch(function (err) { snackbar(err.message, { error: true }); });
+  }
+
+  function suggestFix() {
+    var id = state.route.id;
+    if (!id) return;
+    state.suggestLoading = id;
+    renderDetail();
+    var target = $('suggestion');
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    runServer('suggestFixForTicket', [id]).then(function (res) {
+      if (!res || !res.ok) throw new Error((res && res.error) || 'Gemini didn’t return a suggestion.');
+      state.suggestion[id] = res.suggestion || 'No suggestion returned.';
+    }).catch(function (err) { snackbar(err.message, { error: true }); }).then(function () {
+      state.suggestLoading = '';
+      if (state.route.id === id) { renderDetail(); loadDetail(id); }
+    });
+  }
+
+  /* ------------------------------------------------------------ snackbar */
+  function snackbar(message, opts) {
+    opts = opts || {};
+    var region = $('snackbars');
+    var node = document.createElement('div');
+    node.className = 'snackbar' + (opts.error ? ' error' : '');
+    node.setAttribute('role', opts.error ? 'alert' : 'status');
+    node.innerHTML = (opts.error ? icon('error') : '') + '<span class="grow"></span>' +
+      (opts.action ? '<button type="button" class="btn text">' + esc(opts.action) + '</button>' : '') +
+      '<button type="button" class="icon-btn sm" aria-label="Dismiss" style="color:inherit">' + icon('close') + '</button>';
+    node.querySelector('.grow').textContent = message;
+    function close() { node.classList.add('leaving'); setTimeout(function () { node.remove(); }, 220); }
+    var buttons = node.querySelectorAll('button');
+    if (opts.action) buttons[0].addEventListener('click', function () { close(); opts.onAction && opts.onAction(); });
+    buttons[buttons.length - 1].addEventListener('click', close);
+    region.appendChild(node);
+    while (region.children.length > 3) region.removeChild(region.firstChild);
+    setTimeout(close, opts.error ? 8000 : 5000);
+  }
+
+  /* ------------------------------------------------------------ chrome */
+  function setTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    try { localStorage.setItem('gsd-theme', theme); } catch (e) { /* storage blocked */ }
+    syncThemeButton();
+    if (state.route.page === 'home') renderHome();
+  }
+  function syncThemeButton() {
+    var dark = isDark();
+    $('theme-icon').textContent = dark ? 'light_mode' : 'dark_mode';
+    $('theme-btn').setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
+  }
+  function openDrawer() {
+    $('drawer').classList.add('open'); $('scrim').hidden = false;
+    requestAnimationFrame(function () { $('scrim').classList.add('on'); });
+    $('menu-btn').setAttribute('aria-expanded', 'true');
+  }
+  function closeDrawer() {
+    if (!$('drawer').classList.contains('open')) return;
+    $('drawer').classList.remove('open'); $('scrim').classList.remove('on');
+    setTimeout(function () { $('scrim').hidden = true; }, 300);
+    $('menu-btn').setAttribute('aria-expanded', 'false');
+  }
+
+  function bindChrome() {
+    document.addEventListener('click', function (e) {
+      var target = e.target.closest ? e.target : e.target.parentElement;
+      if (!target || !target.closest) return;
+      var a;
+      if ((a = target.closest('[data-preset]'))) { e.preventDefault(); applyPreset(a.getAttribute('data-preset')); navigate('monitor'); return; }
+      if ((a = target.closest('[data-kpi]'))) {
+        var map = { active: 'active', opened: 'opened', resolved: 'resolved-range', breached: 'breached', p1: 'p1', unassigned: 'unassigned', compliance: 'resolved-range', ttr: 'resolved-range' };
+        applyPreset(map[a.getAttribute('data-kpi')] || 'none'); navigate('monitor'); return;
+      }
+      if ((a = target.closest('[data-ticket]'))) { e.preventDefault(); navigate('detail', a.getAttribute('data-ticket')); return; }
+      if ((a = target.closest('tr[data-assignee]'))) { applyPreset('active'); state.queue.assignee = a.getAttribute('data-assignee'); navigate('monitor'); return; }
+      if ((a = target.closest('[data-route]'))) { e.preventDefault(); navigate(a.getAttribute('data-route')); return; }
+      if ((a = target.closest('[data-range]'))) { state.rangeDays = Number(a.getAttribute('data-range')) || 7; renderHome(); return; }
+      if ((a = target.closest('[data-status]'))) {
+        var st = a.getAttribute('data-status');
+        var cur = state.detail && state.detail.ID === state.route.id ? state.detail : null;
+        if (cur && cur.Status === st) return;
+        mutate('updateTicketStatus', [state.route.id, st], 'Status set to ' + (STATUS_LABEL[st] || st));
         return;
       }
-      assignBtn.disabled = true;
-      runServer('assignTicketFromForm', [ticket.ID, email]).then(function (payload) {
-        assignBtn.disabled = false;
-        if (!payload || payload.ok === false) {
-          toast((payload && payload.error) || 'Could not assign the ticket.', 'error');
-          return;
+      if ((a = target.closest('[data-action]'))) {
+        var act = a.getAttribute('data-action');
+        if (act === 'create') navigate('register');
+        if (act === 'refresh') refreshData({ announce: true });
+        if (act === 'export') exportCsv();
+        if (act === 'suggest') suggestFix();
+        if (act === 'register-another') { state.lastCreated = null; syncRegisterSuccess(); $('f-title').focus(); }
+        if (act === 'copy-link') {
+          var text = state.route.id;
+          (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () { snackbar('Copied ' + text); }, function () { snackbar('Copy isn’t available here. The ID is ' + text); });
         }
-        state.detail = payload.ticket;
-        state.assigneeDraft = payload.ticket.Assignee;
-        upsertTicket(payload.ticket);
-        toast('Assigned to ' + payload.ticket.Assignee, 'success');
-        reloadAudit(ticket.ID);
-        renderDetail();
-      }, function (err) {
-        assignBtn.disabled = false;
-        toast(err.message, 'error');
-      });
-    });
-    aside.appendChild(assign);
-
-    var statusWrap = el('div', 'inline');
-    var statusLabel = el('label', '', 'Status');
-    statusLabel.setAttribute('for', 'status-input');
-    statusLabel.style.display = 'block';
-    statusLabel.style.fontWeight = '500';
-    statusLabel.style.marginBottom = '6px';
-    statusWrap.appendChild(statusLabel);
-    var select = el('select');
-    select.id = 'status-input';
-    (state.config.statuses || FALLBACK_CONFIG.statuses).forEach(function (status) {
-      var opt = el('option', '', STATUS_LABEL[status] || status);
-      opt.value = status;
-      if (status === ticket.Status) opt.selected = true;
-      select.appendChild(opt);
-    });
-    statusWrap.appendChild(select);
-    var save = el('button', 'btn', 'Update status');
-    save.type = 'button';
-    save.style.marginTop = '8px';
-    save.addEventListener('click', function () { changeStatus(ticket.ID, select.value, save); });
-    statusWrap.appendChild(save);
-    aside.appendChild(statusWrap);
-
-    var stack = el('div', 'stack');
-    if (ticket.Status === 'OPEN' || ticket.Status === 'IN_PROGRESS') {
-      stack.appendChild(statusButton('Resolve', 'btn btn-tonal', ticket.ID, 'RESOLVED'));
-      stack.appendChild(closeButton(ticket.ID));
-    } else if (ticket.Status === 'RESOLVED') {
-      stack.appendChild(closeButton(ticket.ID));
-      stack.appendChild(statusButton('Reopen', 'btn', ticket.ID, 'OPEN'));
-    } else if (ticket.Status === 'CLOSED') {
-      stack.appendChild(statusButton('Reopen', 'btn btn-primary', ticket.ID, 'OPEN'));
-    }
-    var suggest = el('button', 'btn', 'Suggest fix');
-    suggest.type = 'button';
-    suggest.addEventListener('click', function () {
-      suggest.disabled = true;
-      suggest.textContent = 'Asking Gemini…';
-      runServer('suggestFixForTicket', [ticket.ID]).then(function (payload) {
-        suggest.disabled = false;
-        suggest.textContent = 'Suggest fix';
-        if (!payload || payload.ok === false) {
-          toast((payload && payload.error) || 'Gemini could not draft a fix.', 'error');
-          return;
-        }
-        state.suggestions[ticket.ID] = payload.suggestion || '';
-        toast('Suggestion ready', 'success');
-        reloadAudit(ticket.ID);
-        renderDetail();
-      }, function (err) {
-        suggest.disabled = false;
-        suggest.textContent = 'Suggest fix';
-        toast(err.message, 'error');
-      });
-    });
-    stack.appendChild(suggest);
-    aside.appendChild(stack);
-    return aside;
-  }
-
-  function statusButton(label, className, id, status) {
-    var button = el('button', className, label);
-    button.type = 'button';
-    button.addEventListener('click', function () { changeStatus(id, status, button); });
-    return button;
-  }
-
-  function closeButton(id) {
-    var button = el('button', 'btn btn-danger', 'Close');
-    button.type = 'button';
-    button.addEventListener('click', function () {
-      if (button.getAttribute('data-armed') !== '1') {
-        button.setAttribute('data-armed', '1');
-        button.textContent = 'Confirm close';
         return;
       }
-      changeStatus(id, 'CLOSED', button);
-    });
-    return button;
-  }
-
-  function changeStatus(id, status, button) {
-    if (button) button.disabled = true;
-    runServer('updateTicketStatus', [id, status]).then(function (payload) {
-      if (button) button.disabled = false;
-      if (!payload || payload.ok === false) {
-        toast((payload && payload.error) || 'Could not update status.', 'error');
-        return;
+      var link = target.closest('a[href^="#"]');
+      if (link) {
+        var href = link.getAttribute('href');
+        if (href === '#main') { e.preventDefault(); $('main').focus(); return; }
+        var r = routeFromHash(href);
+        if (r) { e.preventDefault(); navigate(r.page, r.id); }
       }
-      state.detail = payload.ticket;
-      upsertTicket(payload.ticket);
-      toast('Status set to ' + (STATUS_LABEL[payload.ticket.Status] || payload.ticket.Status), 'success');
-      reloadAudit(id);
-      renderDetail();
-    }, function (err) {
-      if (button) button.disabled = false;
-      toast(err.message, 'error');
     });
-  }
 
-  function bind() {
-    $('refresh-btn').addEventListener('click', function () {
-      refreshDashboard();
-      if (state.route.page === 'detail' && state.route.id) loadDetail(state.route.id);
-    });
-    $('qa-register').addEventListener('click', function () { navigate('register'); });
-    $('qa-overdue').addEventListener('click', function () { navigate('monitor', '', { reset: true, overdue: true }); });
-    $('qa-queue').addEventListener('click', function () { navigate('monitor', '', { reset: true }); });
-    $('empty-register').addEventListener('click', function () { navigate('register'); });
-    $('empty-retry').addEventListener('click', refreshDashboard);
-    $('register-form').addEventListener('submit', submitRegister);
-    $('register-form').addEventListener('input', function (event) {
-      var field = event.target.closest ? event.target.closest('.field') : null;
-      if (!field) return;
-      field.classList.remove('is-invalid');
-      var error = field.querySelector('.field-error');
-      if (error) { error.hidden = true; error.textContent = ''; }
-    });
-    $('register-reset').addEventListener('click', function () { applyFormErrors([]); });
-    var filterTimer = null;
-    function onFilters() {
-      clearTimeout(filterTimer);
-      filterTimer = setTimeout(function () {
-        state.page = 1;
-        if (state.route.page === 'monitor') renderMonitor();
-      }, 60);
-    }
-    $('queue-filters').addEventListener('submit', function (event) { event.preventDefault(); });
-    $('queue-filters').addEventListener('input', onFilters);
-    $('queue-filters').addEventListener('change', onFilters);
-    $('f-from').addEventListener('change', onFilters);
-    $('f-to').addEventListener('change', onFilters);
-    $('f-overdue').addEventListener('change', onFilters);
-    $('clear-filters').addEventListener('click', function () {
-      resetFilters();
-      renderMonitor();
-    });
-    $('page-size').addEventListener('change', function () {
-      state.page = 1;
-      renderMonitor();
-    });
-    $('queue-table').addEventListener('click', function (event) {
-      var button = event.target.closest ? event.target.closest('button[data-sort]') : null;
-      if (!button) return;
-      var key = button.getAttribute('data-sort');
-      if (state.sortKey === key) state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
-      else {
-        state.sortKey = key;
-        state.sortDir = (key === 'Updated' || key === 'Created' || key === 'SLA_Due') ? 'desc' : 'asc';
+    document.addEventListener('keydown', function (e) {
+      var tag = (e.target.tagName || '').toLowerCase();
+      var typing = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable;
+      if (e.key === '/' && !typing) { e.preventDefault(); $('global-q').focus(); return; }
+      if (e.key === 'Escape') closeDrawer();
+      if ((e.key === 'Enter' || e.key === ' ') && !typing) {
+        var row = e.target.closest && e.target.closest('tr[data-ticket], tr[data-assignee]');
+        if (row) { e.preventDefault(); row.click(); }
       }
-      state.page = 1;
-      renderMonitor();
     });
-    document.addEventListener('keydown', function (event) {
-      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
-      var tag = event.target && event.target.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (event.target && event.target.isContentEditable)) return;
-      if (state.route.page !== 'monitor') return;
-      event.preventDefault();
-      $('q').focus();
+
+    /* Ripple from the press point on Material surfaces */
+    document.addEventListener('pointerdown', function (e) {
+      var host = e.target.closest && e.target.closest('.btn, .icon-btn, .fab, .chip, .nav-item, .kpi, .list-item, .segmented button');
+      if (!host || host.disabled) return;
+      var rect = host.getBoundingClientRect();
+      var d = Math.max(rect.width, rect.height);
+      var r = document.createElement('span');
+      r.className = 'ripple';
+      r.style.width = r.style.height = d + 'px';
+      r.style.left = (e.clientX - rect.left - d / 2) + 'px';
+      r.style.top = (e.clientY - rect.top - d / 2) + 'px';
+      host.appendChild(r);
+      setTimeout(function () { r.remove(); }, 600);
     });
+
+    $('global-search').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var v = $('global-q').value.trim();
+      var id = normalizeId(v);
+      if (id) { navigate('detail', id); $('global-q').value = ''; return; }
+      applyPreset('none');
+      state.queue.q = v;
+      navigate('monitor');
+    });
+    $('refresh-btn').addEventListener('click', function () { refreshData({ announce: true }); });
+    $('theme-btn').addEventListener('click', function () { setTheme(isDark() ? 'light' : 'dark'); });
+    $('fab-create').addEventListener('click', function () { navigate('register'); });
+    $('menu-btn').addEventListener('click', function () { $('drawer').classList.contains('open') ? closeDrawer() : openDrawer(); });
+    $('scrim').addEventListener('click', closeDrawer);
+    window.addEventListener('scroll', function () { $('appbar').classList.toggle('scrolled', window.scrollY > 4); }, { passive: true });
     window.addEventListener('hashchange', function () {
-      state.didNav = true;
-      applyRoute(routeFromHash() || { page: 'home', id: '' });
+      if (gsUrl()) return;
+      var r = routeFromHash(location.hash) || { page: 'home', id: '' };
+      var focus = !!state.pendingFocus; state.pendingFocus = false;
+      applyRoute(r, focus);
     });
+    if (gsUrl()) {
+      try {
+        google.script.history.setChangeHandler(function (e) {
+          var r = routeFromHash(e && e.location && e.location.hash) || { page: 'home', id: '' };
+          applyRoute(r, true);
+        });
+      } catch (err) { /* ignore */ }
+    }
+    if (window.matchMedia) {
+      var mq = matchMedia('(prefers-color-scheme: dark)');
+      var onScheme = function (ev) {
+        var saved = null;
+        try { saved = localStorage.getItem('gsd-theme'); } catch (e2) { /* ignore */ }
+        if (!saved) { document.documentElement.setAttribute('data-theme', ev.matches ? 'dark' : 'light'); syncThemeButton(); if (state.route.page === 'home') renderHome(); }
+      };
+      if (mq.addEventListener) mq.addEventListener('change', onScheme);
+    }
+    setInterval(function () {
+      if (document.visibilityState === 'visible' && state.route.page !== 'register' && !state.busy) refreshData({ keepDetail: true });
+      else updateChrome();
+    }, AUTO_REFRESH_MS);
   }
 
-  function installSampleStub() {
-    if (isGoogleHost()) return;
-    var params;
-    try { params = new URLSearchParams(location.search); } catch (e) { return; }
-    if (params.get('sample') !== '1') return;
-    var seq = 300;
-    var audits = {};
-    function shift(hours) { return new Date(Date.now() + hours * 3600000).toISOString(); }
-    function decorate(ticket) {
-      var now = Date.now();
-      var active = ticket.Status === 'OPEN' || ticket.Status === 'IN_PROGRESS';
-      var due = Date.parse(ticket.SLA_Due);
-      ticket.slaOverdue = !!(active && !isNaN(due) && due < now);
-      var updated = Date.parse(ticket.Updated);
-      var resolved = ticket.Status === 'RESOLVED' || ticket.Status === 'CLOSED';
-      ticket.resolvedRecent = !!(resolved && !isNaN(updated) && updated <= now && (now - updated) <= 7 * 86400000);
-      return ticket;
+  /* ------------------------------------------------------------ demo data */
+  function installDemo() {
+    var host = (location.hostname || '').toLowerCase();
+    var onGoogle = host.indexOf('google.com') !== -1 || host.indexOf('googleusercontent.com') !== -1;
+    var forced = /[?&]sample=1\b/.test(location.search);
+    if (hasRunner() && !forced) return;
+    if (onGoogle && !forced) return;
+    state.demo = true;
+    var seed = 20261130;
+    function rnd() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }
+    function pick(list) { return list[Math.floor(rnd() * list.length)]; }
+    var agents = ['priya.shah@example.com', 'marcus.lee@example.com', 'ana.gomez@example.com', 'tom.becker@example.com'];
+    var people = ['jordan.kim@example.com', 'sam.patel@example.com', 'lena.fischer@example.com', 'omar.haddad@example.com', 'chloe.martin@example.com', 'ravi.iyer@example.com', 'mia.rossi@example.com', 'kenji.sato@example.com'];
+    var catalog = {
+      Hardware: [['Laptop won’t boot after update', 'Stuck on the logo screen since this morning’s update.'], ['Dock not detecting second monitor', 'USB-C dock shows one screen only.'], ['Keyboard keys unresponsive', 'Several keys stopped working on the Chromebook.']],
+      Software: [['Sheets add-on crashes on open', 'Add-on fails with “Authorization required” loop.'], ['Drive for desktop not syncing', 'Files stuck on “Waiting to sync” for hours.'], ['Calendar invites missing Meet link', 'New events no longer add Google Meet automatically.']],
+      Network: [['VPN drops every 10 minutes', 'Remote staff lose VPN on a schedule; reconnect works.'], ['Office Wi-Fi slow on floor 3', 'Speed tests show under 5 Mbps near the east wing.'], ['DNS failures for internal tools', 'intranet.example.com fails to resolve intermittently.']],
+      Access: [['Can’t access shared drive', 'Finance shared drive shows “request access”.'], ['2SV locked out after phone swap', 'New phone, no backup codes, can’t sign in.'], ['Need admin role for Chat apps', 'Requesting permission to configure Chat apps.']],
+      Other: [['Badge reader at door B', 'Door B badge reader beeps red for everyone.'], ['Request: new hire setup', 'Account, laptop and groups for Monday start.']]
+    };
+    var summaries = { P1: 'Business-critical outage; many users blocked.', P2: 'Significant impact on a team; workaround is limited.', P3: 'Single user affected; workaround available.', P4: 'Low-impact request or question.' };
+    var tickets = [], audit = {}, now = Date.now(), n = 120;
+    function log(id, action, actor, details, at) {
+      (audit[id] = audit[id] || []).unshift({ Timestamp: new Date(at || Date.now()).toISOString(), Actor: actor, Action: action, TicketID: id, Details: details || '' });
     }
-    var tickets = [
-      decorate({ ID: 'INC-000241', Status: 'OPEN', Priority: 'P1', Category: 'Network', Requester: 'priya@example.com', Assignee: '', Title: 'Campus VPN down for finance', Description: 'Finance cannot reach the ERP over VPN since 8am.', GeminiSummary: 'Finance VPN path is down and blocking ERP.', Created: shift(-30), Updated: shift(-2), SLA_Due: shift(-6) }),
-      decorate({ ID: 'INC-000242', Status: 'IN_PROGRESS', Priority: 'P2', Category: 'Software', Requester: 'jordan@example.com', Assignee: 'alex@example.com', Title: 'Excel add-in crashes on launch', Description: 'The forecasting add-in closes Excel immediately after login.', GeminiSummary: 'Forecasting add-in crashes Excel at startup.', Created: shift(-20), Updated: shift(-3), SLA_Due: shift(5) }),
-      decorate({ ID: 'INC-000243', Status: 'OPEN', Priority: 'P3', Category: 'Hardware', Requester: 'sam@example.com', Assignee: '', Title: 'Docking station not detected', Description: 'The USB-C dock on desk 14B stopped driving the monitors.', GeminiSummary: 'Desk dock no longer outputs to the monitors.', Created: shift(-10), Updated: shift(-10), SLA_Due: shift(14) }),
-      decorate({ ID: 'INC-000244', Status: 'RESOLVED', Priority: 'P3', Category: 'Access', Requester: 'mina@example.com', Assignee: 'alex@example.com', Title: 'Shared mailbox permission', Description: 'Need send-as on the support mailbox for the night shift.', GeminiSummary: 'Grant send-as on the support mailbox.', Created: shift(-80), Updated: shift(-26), SLA_Due: shift(-50) }),
-      decorate({ ID: 'INC-000245', Status: 'CLOSED', Priority: 'P4', Category: 'Other', Requester: 'ravi@example.com', Assignee: 'casey@example.com', Title: 'Keyboard request', Description: 'Replacement keyboard for a worn laptop.', GeminiSummary: 'Order a replacement keyboard.', Created: shift(-600), Updated: shift(-480), SLA_Due: shift(-520) }),
-      decorate({ ID: 'INC-000246', Status: 'IN_PROGRESS', Priority: 'P1', Category: 'Access', Requester: 'noah@example.com', Assignee: 'casey@example.com', Title: 'Okta lockout for an executive', Description: 'Repeated lockouts before the board call. MFA push never arrives.', GeminiSummary: 'Executive Okta lockout ahead of a board call.', Created: shift(-8), Updated: shift(-1), SLA_Due: shift(-3) }),
-      decorate({ ID: 'INC-000247', Status: 'OPEN', Priority: 'P4', Category: 'Software', Requester: 'lia@example.com', Assignee: '', Title: 'Figma license request', Description: 'New designer starts Monday and needs a full Figma seat.', GeminiSummary: 'Provision a Figma seat before Monday.', Created: shift(-5), Updated: shift(-5), SLA_Due: shift(60) }),
-      decorate({ ID: 'INC-000248', Status: 'RESOLVED', Priority: 'P2', Category: 'Network', Requester: 'owen@example.com', Assignee: 'alex@example.com', Title: 'Wi-Fi drops on floor 4', Description: 'Conference rooms on floor 4 drop every few minutes.', GeminiSummary: 'Floor 4 wireless is flapping.', Created: shift(-60), Updated: shift(-40), SLA_Due: shift(-48) })
-    ];
-    function log(id, action, actor, details) {
-      audits[id] = audits[id] || [];
-      audits[id].unshift({ Timestamp: new Date().toISOString(), Actor: actor || 'webapp', Action: action, TicketID: id, Details: details || '' });
+    for (var i = 0; i < 78; i++) {
+      var cat = pick(['Hardware', 'Software', 'Software', 'Network', 'Network', 'Access', 'Access', 'Other']);
+      var item = pick(catalog[cat]);
+      var pr = pick(['P1', 'P2', 'P2', 'P3', 'P3', 'P3', 'P4', 'P4']);
+      var recent = i < 14;
+      var ageDays = recent ? rnd() * 1.2 : Math.pow(rnd(), 1.4) * 34;
+      var created = now - ageDays * DAY;
+      var cd = new Date(created);
+      if (!recent) cd.setHours(8 + Math.floor(rnd() * 10), Math.floor(rnd() * 60));
+      if (cd.getDay() === 0 || cd.getDay() === 6) { if (rnd() < .7) cd.setDate(cd.getDate() - (cd.getDay() === 0 ? 2 : 1)); }
+      created = Math.min(cd.getTime(), now - 20 * 60000);
+      var slaH = FALLBACK_CONFIG.slaHours[pr];
+      var due = created + slaH * HOUR;
+      var age = now - created;
+      var roll = rnd();
+      var status = age > 4 * DAY ? (roll < .94 ? pick(['RESOLVED', 'RESOLVED', 'CLOSED']) : 'IN_PROGRESS')
+        : (age > slaH * HOUR ? (roll < .9 ? 'RESOLVED' : pick(['IN_PROGRESS', 'OPEN']))
+        : pick(['OPEN', 'OPEN', 'IN_PROGRESS', 'RESOLVED']));
+      var assignee = status === 'OPEN' && rnd() < .55 ? '' : pick(agents);
+      var resolvedAt = Math.min(now - 5 * 60000, created + slaH * HOUR * (0.3 + rnd() * 1.1));
+      var updated = (status === 'RESOLVED' || status === 'CLOSED') ? resolvedAt : Math.min(now, created + rnd() * (now - created));
+      var id = 'INC-' + String(n++).padStart(6, '0');
+      var t = {
+        ID: id, Status: status, Priority: pr, Category: cat, Requester: pick(people), Assignee: assignee,
+        Title: item[0], Description: item[1] + '\n\nSteps tried: restarted, signed out and back in.', GeminiSummary: cat + ' · ' + summaries[pr],
+        Created: new Date(created).toISOString(), Updated: new Date(updated).toISOString(), SLA_Due: new Date(due).toISOString()
+      };
+      tickets.push(t);
+      log(id, 'CREATE', t.Requester, 'priority=' + pr + ' category=' + cat, created);
+      if (assignee) log(id, 'ASSIGN', assignee, 'to=' + assignee, created + (updated - created) * .3);
+      if (status !== 'OPEN') log(id, 'STATUS', assignee || 'webapp', 'status=' + status, updated);
     }
-    log('INC-000241', 'CREATE', 'priya@example.com', 'priority=P1 cat=Network');
-    log('INC-000246', 'ASSIGN', 'casey@example.com', 'to=casey@example.com');
-    log('INC-000244', 'STATUS', 'alex@example.com', 'RESOLVED');
-
+    function decorate(t) {
+      var nowMs = Date.now();
+      t.slaOverdue = FALLBACK_CONFIG.activeStatuses.indexOf(t.Status) !== -1 && ms(t.SLA_Due) < nowMs;
+      t.resolvedRecent = FALLBACK_CONFIG.resolvedStatuses.indexOf(t.Status) !== -1 && nowMs - ms(t.Updated) <= 7 * DAY;
+      return t;
+    }
+    function find(id) { return tickets.filter(function (t) { return t.ID === String(id || '').toUpperCase(); })[0]; }
+    function copy(o) { return JSON.parse(JSON.stringify(o)); }
+    var me = 'you@example.com';
     function respond(method, args) {
-      if (method === 'getDashboardData') {
-        return { tickets: tickets.map(decorate), generatedAt: new Date().toISOString(), config: FALLBACK_CONFIG };
+      if (method === 'getDashboardData') return { tickets: copy(tickets.map(decorate)), generatedAt: new Date().toISOString(), config: FALLBACK_CONFIG };
+      if (method === 'getTicketDetail') {
+        var t = find(args[0]);
+        return t ? { ok: true, ticket: copy(decorate(t)), audit: copy(audit[t.ID] || []), config: FALLBACK_CONFIG } : { ok: false, error: 'Ticket not found: ' + args[0] };
       }
       if (method === 'createTicketFromForm') {
-        var form = args[0] || {};
-        var errors = clientErrors(form);
-        if (errors.length) return { ok: false, error: errors[0].message, errors: errors };
-        seq += 1;
-        var id = 'INC-' + ('000000' + seq).slice(-6);
-        var priority = form.priority || 'P3';
-        var hours = (FALLBACK_CONFIG.slaHours[priority] || 24);
-        var ticket = decorate({
-          ID: id,
-          Status: 'OPEN',
-          Priority: priority,
-          Category: form.category || 'Other',
-          Requester: (form.requesterEmail || 'you@example.com').trim(),
-          Assignee: '',
-          Title: form.title.trim(),
-          Description: form.description.trim(),
-          GeminiSummary: form.description.trim().slice(0, 80),
-          Created: new Date().toISOString(),
-          Updated: new Date().toISOString(),
-          SLA_Due: shift(hours)
-        });
-        tickets.unshift(ticket);
-        log(id, 'CREATE', ticket.Requester, 'sample');
-        return {
-          ok: true,
-          ticket: ticket,
-          classification: {
-            priority: ticket.Priority,
-            category: ticket.Category,
-            summary: ticket.GeminiSummary,
-            prioritySource: form.priority ? 'operator' : 'gemini',
-            categorySource: form.category ? 'operator' : 'gemini'
-          }
-        };
-      }
-      if (method === 'getTicketDetail' || method === 'listAuditForTicket') {
-        var wanted = String(args[0] || '').toUpperCase();
-        var found = null;
-        tickets.forEach(function (ticket) { if (ticket.ID === wanted) found = ticket; });
-        if (method === 'listAuditForTicket') {
-          if (!found) return { ok: false, error: 'Ticket not found: ' + wanted, entries: [] };
-          return { ok: true, entries: audits[wanted] || [] };
-        }
-        if (!found) return { ok: false, error: 'Ticket not found: ' + wanted };
-        return { ok: true, ticket: decorate(found), audit: audits[wanted] || [], config: FALLBACK_CONFIG };
+        var f = args[0] || {};
+        var text = (f.title + ' ' + f.description).toLowerCase();
+        var cat = f.category || (/vpn|wifi|wi-fi|network|dns/.test(text) ? 'Network' : /access|password|login|sign in|permission/.test(text) ? 'Access' : /laptop|monitor|keyboard|printer/.test(text) ? 'Hardware' : 'Software');
+        var pr = f.priority || (/outage|down|everyone|all users|urgent/.test(text) ? 'P1' : /blocked|can.t/.test(text) ? 'P2' : 'P3');
+        var created = Date.now();
+        var nt = decorate({ ID: 'INC-' + String(n++).padStart(6, '0'), Status: 'OPEN', Priority: pr, Category: cat, Requester: f.requesterEmail || me, Assignee: '',
+          Title: f.title, Description: f.description, GeminiSummary: cat + ' issue: ' + f.title.slice(0, 80),
+          Created: new Date(created).toISOString(), Updated: new Date(created).toISOString(), SLA_Due: new Date(created + FALLBACK_CONFIG.slaHours[pr] * HOUR).toISOString() });
+        tickets.unshift(nt);
+        log(nt.ID, 'CREATE', me, 'priority=' + pr + ' category=' + cat);
+        return { ok: true, ticket: copy(nt), classification: { priority: pr, category: cat, summary: nt.GeminiSummary, prioritySource: f.priority ? 'operator' : 'gemini', categorySource: f.category ? 'operator' : 'gemini' }, warning: '' };
       }
       if (method === 'updateTicketStatus') {
-        var statusId = String(args[0] || '').toUpperCase();
-        var next = args[1];
-        var statusTicket = null;
-        tickets.forEach(function (ticket) { if (ticket.ID === statusId) statusTicket = ticket; });
-        if (!statusTicket) return { ok: false, error: 'Ticket not found: ' + statusId };
-        statusTicket.Status = next;
-        statusTicket.Updated = new Date().toISOString();
-        decorate(statusTicket);
-        log(statusId, 'STATUS', 'you@example.com', next);
-        return { ok: true, ticket: statusTicket };
+        var ut = find(args[0]);
+        if (!ut) return { ok: false, error: 'Ticket not found.' };
+        ut.Status = args[1]; ut.Updated = new Date().toISOString();
+        log(ut.ID, 'STATUS', me, 'status=' + args[1]);
+        return { ok: true, ticket: copy(decorate(ut)) };
       }
       if (method === 'assignTicketFromForm') {
-        var assignId = String(args[0] || '').toUpperCase();
-        var email = args[1];
-        var assignTicket = null;
-        tickets.forEach(function (ticket) { if (ticket.ID === assignId) assignTicket = ticket; });
-        if (!assignTicket) return { ok: false, error: 'Ticket not found: ' + assignId };
-        assignTicket.Assignee = email;
-        assignTicket.Status = 'IN_PROGRESS';
-        assignTicket.Updated = new Date().toISOString();
-        decorate(assignTicket);
-        log(assignId, 'ASSIGN', 'you@example.com', 'to=' + email);
-        return { ok: true, ticket: assignTicket };
+        var at = find(args[0]);
+        if (!at) return { ok: false, error: 'Ticket not found.' };
+        at.Assignee = args[1]; at.Status = 'IN_PROGRESS'; at.Updated = new Date().toISOString();
+        log(at.ID, 'ASSIGN', me, 'to=' + args[1]);
+        return { ok: true, ticket: copy(decorate(at)) };
       }
+      if (method === 'listAuditForTicket') return { ok: true, entries: copy(audit[String(args[0]).toUpperCase()] || []) };
       if (method === 'suggestFixForTicket') {
-        var fixId = String(args[0] || '').toUpperCase();
-        log(fixId, 'SUGGEST', 'you@example.com', 'web console');
-        return { ok: true, suggestion: '1. Confirm the scope and who is blocked.\n2. Check the last known-good change.\n3. Apply the standard fix for this category.\n4. Ask the requester to retest.\n5. Resolve the ticket once they confirm.' };
+        var st = find(args[0]);
+        log(String(args[0]).toUpperCase(), 'SUGGEST', me, 'web console');
+        return { ok: true, suggestion: '1. Confirm scope: who is affected and since when.\n2. Check recent changes for ' + (st ? st.Category.toLowerCase() : 'this area') + ' (updates, policy pushes, outages on the Workspace Status Dashboard).\n3. Apply the standard fix: ' + (st && st.Category === 'Network' ? 'renew the VPN profile and flush DNS on the device.' : st && st.Category === 'Access' ? 're-grant access through the group, not the individual.' : 'restart, clear cached credentials, reinstall if needed.') + '\n4. Ask the requester to retest and confirm.\n5. Resolve with a note so the fix is searchable later.' };
       }
-      return { ok: false, error: 'Unknown preview method.' };
+      return { ok: false, error: 'Unknown method in demo mode.' };
     }
-
     window.google = window.google || {};
     google.script = google.script || {};
     google.script.run = {
       withSuccessHandler: function (ok) {
         var fail = function () {};
-        var api = {
-          withFailureHandler: function (fn) { fail = fn || fail; return api; }
-        };
+        var api = { withFailureHandler: function (fn) { fail = fn || fail; return api; } };
         ['getDashboardData', 'createTicketFromForm', 'getTicketDetail', 'updateTicketStatus', 'assignTicketFromForm', 'listAuditForTicket', 'suggestFixForTicket'].forEach(function (name) {
           api[name] = function () {
             var args = arguments;
-            setTimeout(function () {
-              try { ok(respond(name, args)); }
-              catch (err) { fail(err); }
-            }, 180);
+            setTimeout(function () { try { ok(respond(name, args)); } catch (err) { fail(err); } }, name === 'createTicketFromForm' || name === 'suggestFixForTicket' ? 900 : 260);
           };
         });
         return api;
@@ -1687,13 +1709,24 @@
     };
   }
 
-  document.addEventListener('DOMContentLoaded', function () {
-    installSampleStub();
-    bind();
-    var route = resolveRoute();
-    var next = hashFor(route);
-    if (location.hash !== next) history.replaceState(null, '', next);
-    applyRoute(route);
-    refreshDashboard();
-  });
+  /* ------------------------------------------------------------ boot */
+  function boot() {
+    installDemo();
+    syncThemeButton();
+    bindChrome();
+    updateChrome();
+    resolveInitialRoute(function (route) {
+      if (!gsUrl()) {
+        var h = '#' + hashFor(route);
+        if (location.hash !== h) { try { history.replaceState(null, '', h); } catch (e) { /* file:// */ } }
+      } else {
+        try { google.script.history.replace({ page: route.page, id: route.id }, {}, hashFor(route)); } catch (e2) { /* ignore */ }
+      }
+      applyRoute(route, false);
+      refreshData();
+    });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
 })();
