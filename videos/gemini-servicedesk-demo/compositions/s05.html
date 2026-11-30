@@ -1,0 +1,27 @@
+<template>
+<style>#root{position:absolute;inset:0;font-family:Roboto,sans-serif;color:#1F1F1F;overflow:hidden}
+.bg{position:absolute;inset:0;background:#F0F4F9}.stage{position:absolute;left:0;top:0;width:1920px;height:960px;overflow:hidden}
+.cam{position:absolute;left:0;top:0;transform-origin:0 0}.cam img{position:absolute;left:0;top:0;width:100%}
+.bar{position:absolute;left:0;top:960px;width:1920px;height:120px;background:#fff;border-top:2px solid #D3E3FD}
+.ti{position:absolute;left:100px;top:986px;font-size:52px;line-height:60px;font-weight:700;color:#0B57D0;white-space:nowrap}
+.note{position:absolute;right:100px;top:1000px;font-size:28px;line-height:36px;color:#5F6368}
+.cur{position:absolute;left:0;top:0;width:72px;height:72px}</style>
+<div id="root" data-composition-id="s05" data-width="1920" data-height="1080">
+<div class="bg"></div>
+<div class="stage"><div id="s05-cam" class="cam" style="width:1440px;height:3103px" data-layout-allow-overflow><img id="s05-i0" src="assets/ui/overview-full.png" alt=""></div>
+
+</div><div class="bar"></div>
+<div id="s05-t0" class="clip ti" data-start="0.00" data-duration="3.35" data-track-index="2">The health of the whole queue</div>
+<div id="s05-t1" class="clip ti" data-start="3.35" data-duration="7.05" data-track-index="2">Eight live indicators</div><div class="note">Demo data, simulated Gemini responses</div>
+</div>
+<script>
+const tl = gsap.timeline({ paused: true });
+tl.set("#s05-cam", {"x":0,"y":0,"scale":1.3334}, 0);
+tl.fromTo("#s05-cam", {"x":0,"y":0,"scale":1.3334}, {...{"x":-475,"y":-326,"scale":1.7}, duration: .8, ease: "power3.inOut", immediateRender: false}, 2.95);
+tl.fromTo("#s05-cam", {"x":-475,"y":-326,"scale":1.7}, {...{"x":-734,"y":-444,"scale":2.2}, duration: .8, ease: "power3.inOut", immediateRender: false}, 5.15);
+tl.fromTo("#s05-cam", {"x":-734,"y":-444,"scale":2.2}, {...{"x":-1152,"y":-752,"scale":2.2}, duration: .8, ease: "power3.inOut", immediateRender: false}, 7.45);
+
+tl.set({}, {}, 10.4);
+window.__timelines["s05"] = tl;
+</script>
+</template>

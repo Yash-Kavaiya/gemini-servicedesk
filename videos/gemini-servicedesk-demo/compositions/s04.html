@@ -1,0 +1,27 @@
+<template>
+<style>#root{position:absolute;inset:0;font-family:Roboto,sans-serif;color:#1F1F1F;overflow:hidden}
+.bg{position:absolute;inset:0;background:#F0F4F9}.stage{position:absolute;left:0;top:0;width:1920px;height:960px;overflow:hidden}
+.cam{position:absolute;left:0;top:0;transform-origin:0 0}.cam img{position:absolute;left:0;top:0;width:100%}
+.bar{position:absolute;left:0;top:960px;width:1920px;height:120px;background:#fff;border-top:2px solid #D3E3FD}
+.ti{position:absolute;left:100px;top:986px;font-size:52px;line-height:60px;font-weight:700;color:#0B57D0;white-space:nowrap}
+.note{position:absolute;right:100px;top:1000px;font-size:28px;line-height:36px;color:#5F6368}
+.cur{position:absolute;left:0;top:0;width:72px;height:72px}</style>
+<div id="root" data-composition-id="s04" data-width="1920" data-height="1080">
+<div class="bg"></div>
+<div class="stage"><div id="s04-cam" class="cam" style="width:1440px;height:810px" data-layout-allow-overflow><img id="s04-i0" src="assets/ui/reg1.png" alt=""><img id="s04-i1" src="assets/ui/reg2.png" alt="" style="opacity:0"><img id="s04-i2" src="assets/ui/reg3.png" alt="" style="opacity:0"></div>
+
+</div><div class="bar"></div>
+<div id="s04-t0" class="clip ti" data-start="0.00" data-duration="5.25" data-track-index="2">Or file it in the web console</div>
+<div id="s04-t1" class="clip ti" data-start="5.25" data-duration="4.03" data-track-index="2">Gemini sets priority and category</div><div class="note">Demo data, simulated Gemini responses</div>
+</div>
+<script>
+const tl = gsap.timeline({ paused: true });
+tl.set("#s04-cam", {"x":0,"y":0,"scale":1.3334}, 0);
+tl.fromTo("#s04-cam", {"x":0,"y":0,"scale":1.3334}, {...{"x":-275,"y":-432,"scale":1.9}, duration: .8, ease: "power3.inOut", immediateRender: false}, 1.45);
+tl.fromTo("#s04-i1", {opacity: 0}, {opacity: 1, duration: .2}, 2.95);
+tl.fromTo("#s04-i2", {opacity: 0}, {opacity: 1, duration: .2}, 5.25);
+
+tl.set({}, {}, 9.28);
+window.__timelines["s04"] = tl;
+</script>
+</template>

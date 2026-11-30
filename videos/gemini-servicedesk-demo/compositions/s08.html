@@ -1,0 +1,41 @@
+<template>
+<style>#root{position:absolute;inset:0;font-family:Roboto,sans-serif;color:#1F1F1F;overflow:hidden}
+.bg{position:absolute;inset:0;background:#F0F4F9}.stage{position:absolute;left:0;top:0;width:1920px;height:960px;overflow:hidden}
+.cam{position:absolute;left:0;top:0;transform-origin:0 0}.cam img{position:absolute;left:0;top:0;width:100%}
+.bar{position:absolute;left:0;top:960px;width:1920px;height:120px;background:#fff;border-top:2px solid #D3E3FD}
+.ti{position:absolute;left:100px;top:986px;font-size:52px;line-height:60px;font-weight:700;color:#0B57D0;white-space:nowrap}
+.note{position:absolute;right:100px;top:1000px;font-size:28px;line-height:36px;color:#5F6368}
+.cur{position:absolute;left:0;top:0;width:72px;height:72px}</style>
+<div id="root" data-composition-id="s08" data-width="1920" data-height="1080">
+<div class="bg"></div>
+<div class="stage"><div id="s08-cam" class="cam" style="width:1440px;height:810px" data-layout-allow-overflow><img id="s08-i0" src="assets/ui/tick1.png" alt=""><img id="s08-i1" src="assets/ui/tick2.png" alt="" style="opacity:0"><img id="s08-i2" src="assets/ui/tick3.png" alt="" style="opacity:0"><img id="s08-i3" src="assets/ui/tick4.png" alt="" style="opacity:0"></div>
+
+<svg id="s08-c0" class="cur" style="opacity:0" viewBox="0 0 24 24" data-layout-ignore><path d="M4 2l15 11-7 1 4 7-3 1.5-4-7-5 5z" fill="#1F1F1F" stroke="#fff" stroke-width="1.5"/></svg><svg id="s08-c1" class="cur" style="opacity:0" viewBox="0 0 24 24" data-layout-ignore><path d="M4 2l15 11-7 1 4 7-3 1.5-4-7-5 5z" fill="#1F1F1F" stroke="#fff" stroke-width="1.5"/></svg></div><div class="bar"></div>
+<div id="s08-t0" class="clip ti" data-start="0.00" data-duration="4.05" data-track-index="2">One page per ticket</div>
+<div id="s08-t1" class="clip ti" data-start="4.05" data-duration="2.20" data-track-index="2">Gemini suggests a fix</div>
+<div id="s08-t2" class="clip ti" data-start="6.25" data-duration="1.50" data-track-index="2">Change the status</div>
+<div id="s08-t3" class="clip ti" data-start="7.75" data-duration="2.01" data-track-index="2">Every step is in the audit log</div><div class="note">Demo data, simulated Gemini responses</div>
+</div>
+<script>
+const tl = gsap.timeline({ paused: true });
+tl.set("#s08-cam", {"x":0,"y":0,"scale":1.3334}, 0);
+tl.fromTo("#s08-cam", {"x":0,"y":0,"scale":1.3334}, {...{"x":-240,"y":0,"scale":1.5}, duration: .8, ease: "power3.inOut", immediateRender: false}, 2.55);
+tl.fromTo("#s08-cam", {"x":-240,"y":0,"scale":1.5}, {...{"x":-80,"y":-160,"scale":1.6}, duration: .8, ease: "power3.inOut", immediateRender: false}, 4.35);
+tl.fromTo("#s08-cam", {"x":-80,"y":-160,"scale":1.6}, {...{"x":-80,"y":-336,"scale":1.6}, duration: .8, ease: "power3.inOut", immediateRender: false}, 5.35);
+tl.fromTo("#s08-cam", {"x":-80,"y":-336,"scale":1.6}, {...{"x":-80,"y":-288,"scale":1.6}, duration: .8, ease: "power3.inOut", immediateRender: false}, 7.35);
+tl.fromTo("#s08-i1", {opacity: 0}, {opacity: 1, duration: .2}, 4.35);
+tl.fromTo("#s08-i2", {opacity: 0}, {opacity: 1, duration: .2}, 6.55);
+tl.fromTo("#s08-i3", {opacity: 0}, {opacity: 1, duration: .2}, 7.75);
+tl.set("#s08-c0", {opacity: 1}, 3.75);
+tl.fromTo("#s08-c0", {x: 1940, y: 476}, {x: 1535, y: 208, duration: .5, ease: "power3.out"}, 3.75);
+tl.to("#s08-c0", {scale: .8, duration: .08, yoyo: true, repeat: 1}, 4.27);
+tl.to("#s08-c0", {opacity: 0, duration: .15}, 4.60);
+tl.set("#s08-c1", {opacity: 1}, 5.95);
+tl.fromTo("#s08-c1", {x: 1940, y: 900}, {x: 809, y: 859, duration: .5, ease: "power3.out"}, 5.95);
+tl.to("#s08-c1", {scale: .8, duration: .08, yoyo: true, repeat: 1}, 6.47);
+tl.to("#s08-c1", {opacity: 0, duration: .15}, 6.80);
+
+tl.set({}, {}, 9.76);
+window.__timelines["s08"] = tl;
+</script>
+</template>
