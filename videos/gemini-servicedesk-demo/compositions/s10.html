@@ -1,0 +1,35 @@
+<template>
+<style>#root{position:absolute;inset:0;font-family:Roboto,sans-serif;color:#1F1F1F;overflow:hidden}
+.bg{position:absolute;inset:0;background:#F0F4F9}.stage{position:absolute;left:0;top:0;width:1920px;height:960px;overflow:hidden}
+.cam{position:absolute;left:0;top:0;transform-origin:0 0}.cam img{position:absolute;left:0;top:0;width:100%}
+.bar{position:absolute;left:0;top:960px;width:1920px;height:120px;background:#fff;border-top:2px solid #D3E3FD}
+.ti{position:absolute;left:100px;top:986px;font-size:52px;line-height:60px;font-weight:700;color:#0B57D0;white-space:nowrap}
+.note{position:absolute;right:100px;top:1000px;font-size:28px;line-height:36px;color:#5F6368}
+.cur{position:absolute;left:0;top:0;width:72px;height:72px}.bx{position:absolute;height:130px;border-radius:32px;font-size:52px;font-weight:700;line-height:130px;text-align:center}</style>
+<div id="root" data-composition-id="s10" data-width="1920" data-height="1080">
+<div class="bg"></div>
+<svg width="1920" height="960" style="position:absolute;left:0;top:0"><line id="l0" x1="500" y1="265" x2="710" y2="480" stroke="#5F6368" stroke-width="6"/><line id="l1" x1="500" y1="480" x2="710" y2="480" stroke="#5F6368" stroke-width="6"/><line id="l2" x1="500" y1="695" x2="710" y2="480" stroke="#5F6368" stroke-width="6"/><line id="l3" x1="1210" y1="480" x2="1400" y2="340" stroke="#5F6368" stroke-width="6"/><line id="l4" x1="1210" y1="480" x2="1400" y2="620" stroke="#5F6368" stroke-width="6"/></svg>
+<div id="a0" class="bx" style="left:100px;top:200px;width:400px;background:#fff;color:#1F1F1F">Google Chat</div><div id="a1" class="bx" style="left:100px;top:415px;width:400px;background:#fff;color:#1F1F1F">Web console</div><div id="a2" class="bx" style="left:100px;top:630px;width:400px;background:#fff;color:#1F1F1F">Daily trigger</div><div id="a3" class="bx" style="left:710px;top:415px;width:500px;background:#0B57D0;color:#fff">Apps Script</div><div id="a4" class="bx" style="left:1400px;top:275px;width:420px;background:#188038;color:#fff">Google Sheets</div><div id="a5" class="bx" style="left:1400px;top:555px;width:420px;background:#FBBC04;color:#1F1F1F">Gemini</div><div class="bar"></div>
+<div id="s10-t0" class="clip ti" data-start="0.00" data-duration="2.95" data-track-index="2">One Apps Script project</div>
+<div id="s10-t1" class="clip ti" data-start="2.95" data-duration="2.10" data-track-index="2">Sheets is the system of record</div>
+<div id="s10-t2" class="clip ti" data-start="5.05" data-duration="3.40" data-track-index="2">Gemini via AI Studio or Vertex AI</div>
+<div id="s10-t3" class="clip ti" data-start="8.45" data-duration="1.87" data-track-index="2">No servers to manage</div>
+</div>
+<script>
+const tl = gsap.timeline({ paused: true });
+tl.fromTo("#a3", {opacity: 0, scale: .9}, {opacity: 1, scale: 1, duration: .3, ease: "power3.out"}, 0.1);
+tl.fromTo("#a0", {opacity: 0, scale: .9}, {opacity: 1, scale: 1, duration: .3, ease: "power3.out"}, 0.9);
+tl.fromTo("#l0", {opacity: 0}, {opacity: 1, duration: .3}, 1.1);
+tl.fromTo("#a1", {opacity: 0, scale: .9}, {opacity: 1, scale: 1, duration: .3, ease: "power3.out"}, 1.2);
+tl.fromTo("#l1", {opacity: 0}, {opacity: 1, duration: .3}, 1.4);
+tl.fromTo("#a2", {opacity: 0, scale: .9}, {opacity: 1, scale: 1, duration: .3, ease: "power3.out"}, 1.5);
+tl.fromTo("#l2", {opacity: 0}, {opacity: 1, duration: .3}, 1.7);
+tl.fromTo("#a4", {opacity: 0, scale: .9}, {opacity: 1, scale: 1, duration: .3, ease: "power3.out"}, 3);
+tl.fromTo("#l3", {opacity: 0}, {opacity: 1, duration: .3}, 3);
+tl.fromTo("#a5", {opacity: 0, scale: .9}, {opacity: 1, scale: 1, duration: .3, ease: "power3.out"}, 5.1);
+tl.fromTo("#l4", {opacity: 0}, {opacity: 1, duration: .3}, 5.1);
+
+tl.set({}, {}, 10.32);
+window.__timelines["s10"] = tl;
+</script>
+</template>

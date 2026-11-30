@@ -1,0 +1,27 @@
+<template>
+<style>#root{position:absolute;inset:0;font-family:Roboto,sans-serif;color:#1F1F1F;overflow:hidden}
+.bg{position:absolute;inset:0;background:#F0F4F9}.stage{position:absolute;left:0;top:0;width:1920px;height:960px;overflow:hidden}
+.cam{position:absolute;left:0;top:0;transform-origin:0 0}.cam img{position:absolute;left:0;top:0;width:100%}
+.bar{position:absolute;left:0;top:960px;width:1920px;height:120px;background:#fff;border-top:2px solid #D3E3FD}
+.ti{position:absolute;left:100px;top:986px;font-size:52px;line-height:60px;font-weight:700;color:#0B57D0;white-space:nowrap}
+.note{position:absolute;right:100px;top:1000px;font-size:28px;line-height:36px;color:#5F6368}
+.cur{position:absolute;left:0;top:0;width:72px;height:72px}</style>
+<div id="root" data-composition-id="s03" data-width="1920" data-height="1080">
+<div class="bg"></div>
+<div class="stage"><div id="s03-cam" class="cam" style="width:1280px;height:800px" data-layout-allow-overflow><img id="s03-i0" src="assets/ui/chat.png" alt=""></div>
+
+</div><div class="bar"></div>
+<div id="s03-t0" class="clip ti" data-start="0.00" data-duration="5.20" data-track-index="2">Ask in plain English</div>
+<div id="s03-t1" class="clip ti" data-start="5.20" data-duration="7.52" data-track-index="2">Gemini answers with a ticket card</div><div class="note">Illustration of the Chat card</div>
+</div>
+<script>
+const tl = gsap.timeline({ paused: true });
+tl.set("#s03-cam", {"x":0,"y":0,"scale":1.5}, 0);
+tl.fromTo("#s03-cam", {"x":0,"y":0,"scale":1.5}, {...{"x":-640,"y":0,"scale":2}, duration: .8, ease: "power3.inOut", immediateRender: false}, 1.95);
+tl.fromTo("#s03-cam", {"x":-640,"y":0,"scale":2}, {...{"x":-218,"y":-337,"scale":1.9}, duration: .8, ease: "power3.inOut", immediateRender: false}, 4.85);
+tl.fromTo("#s03-cam", {"x":-218,"y":-337,"scale":1.9}, {...{"x":-448,"y":-708,"scale":2.2}, duration: .8, ease: "power3.inOut", immediateRender: false}, 8.95);
+
+tl.set({}, {}, 12.72);
+window.__timelines["s03"] = tl;
+</script>
+</template>

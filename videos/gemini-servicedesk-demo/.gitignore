@@ -1,0 +1,6 @@
+.hyperframes/
+.thumbnails/
+node_modules/
+renders/*
+!renders/gemini-servicedesk-demo.mp4
+transcript.json

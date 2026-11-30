@@ -1,0 +1,28 @@
+<template>
+<style>#root{position:absolute;inset:0;font-family:Roboto,sans-serif;color:#1F1F1F;overflow:hidden}
+.bg{position:absolute;inset:0;background:#F0F4F9}.stage{position:absolute;left:0;top:0;width:1920px;height:960px;overflow:hidden}
+.cam{position:absolute;left:0;top:0;transform-origin:0 0}.cam img{position:absolute;left:0;top:0;width:100%}
+.bar{position:absolute;left:0;top:960px;width:1920px;height:120px;background:#fff;border-top:2px solid #D3E3FD}
+.ti{position:absolute;left:100px;top:986px;font-size:52px;line-height:60px;font-weight:700;color:#0B57D0;white-space:nowrap}
+.note{position:absolute;right:100px;top:1000px;font-size:28px;line-height:36px;color:#5F6368}
+.cur{position:absolute;left:0;top:0;width:72px;height:72px}.msg{position:absolute;left:160px;padding:34px 52px;border-radius:40px;background:#fff;font-size:52px}.me{top:150px;background:#D3E3FD;font-weight:700;font-size:76px}.no{position:absolute;left:160px;font-size:112px;line-height:130px;font-weight:700;color:#B3261E}</style>
+<div id="root" data-composition-id="s01" data-width="1920" data-height="1080">
+<div class="bg"></div>
+<div id="m0" class="msg me">My laptop won't connect to the VPN</div><div id="m1" class="msg" style="top:380px">Anyone up for lunch?</div><div id="m2" class="msg" style="top:540px">Deck is in the shared folder</div><div id="m3" class="msg" style="top:700px">Standup moved to 10:30</div><div id="n0" class="no" style="top:390px">No ticket number</div><div id="n1" class="no" style="top:540px">No priority</div><div id="n2" class="no" style="top:690px">No deadline</div>
+</div>
+<script>
+const tl = gsap.timeline({ paused: true });
+tl.fromTo("#m0", {scale: .94}, {scale: 1, duration: .4, ease: "power3.out"}, 0);
+tl.fromTo("#m1", {opacity: 0, y: 40}, {opacity: 1, y: 0, duration: .3, ease: "power3.out"}, 2.70);
+tl.fromTo("#m2", {opacity: 0, y: 40}, {opacity: 1, y: 0, duration: .3, ease: "power3.out"}, 3.15);
+tl.fromTo("#m3", {opacity: 0, y: 40}, {opacity: 1, y: 0, duration: .3, ease: "power3.out"}, 3.60);
+tl.to("#m0", {opacity: .4, duration: .4}, 4.2);
+tl.to(["#m1", "#m2", "#m3"], {opacity: 0, duration: .25}, 5.05);
+tl.fromTo("#n0", {opacity: 0, x: -60}, {opacity: 1, x: 0, duration: .25, ease: "power4.out"}, 5.36);
+tl.fromTo("#n1", {opacity: 0, x: -60}, {opacity: 1, x: 0, duration: .25, ease: "power4.out"}, 6.51);
+tl.fromTo("#n2", {opacity: 0, x: -60}, {opacity: 1, x: 0, duration: .25, ease: "power4.out"}, 7.76);
+
+tl.set({}, {}, 9.04);
+window.__timelines["s01"] = tl;
+</script>
+</template>

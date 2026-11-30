@@ -1,0 +1,332 @@
+% ============================================================================
+%  Gemini Service Desk — product deck
+%  Build:  run pdflatex main.tex three times
+%  Screenshots in img/ are from the console's demo mode (generated tickets).
+% ============================================================================
+\documentclass[aspectratio=169,11pt,t]{beamer}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\IfFileExists{lmodern.sty}
+  {\usepackage{lmodern}\usepackage{microtype}}
+  {\usepackage{anyfontsize}\usepackage[expansion=false]{microtype}}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{positioning,fit,backgrounds}
+\usepackage{fontawesome5}
+
+\usetheme[font=roboto]{Triad}
+% Google palette: blue primary, green secondary, yellow accent.
+\triadpalette{0B57D0}{188038}{FBBC04}{1F1F1F}{FFFFFF}{5F6368}{F0F4F9}
+\triadbleed{0B2A66}{FFFFFF}{FBBC04}
+\triadon{FFFFFF}{FFFFFF}{1F1F1F}
+\usepackage{triadgraphics}
+
+\graphicspath{{img/}}
+\definecolor{gwash}{HTML}{D3E3FD}
+\definecolor{gred}{HTML}{EA4335}
+\definecolor{gyellow}{HTML}{FBBC04}
+\definecolor{gnight}{HTML}{0B1D3A}
+
+\title[Gemini Service Desk]{IT support that\\runs on \triadhl{Gemini}}
+\subtitle{File in Google Chat. Triage with Gemini. Run the queue from one console.}
+\author[]{Gemini Service Desk}
+\institute[]{Google Apps Script \textperiodcentered{} Google Sheets \textperiodcentered{} Gemini}
+\date{2026}
+
+\newcommand{\tick}[1]{\par\noindent\makebox[5.5mm][l]{\color{triadSecondary}\small\faIcon{check-circle}}#1\par\vskip0.9ex}
+\newcommand{\demonote}{\par\vskip0.6ex{\scriptsize\color{triadMuted}\faIcon{flask}\hskip1mm Shown with the console's demo data.\par}}
+\newcommand{\pairbox}[5]{%
+  \begin{minipage}[t]{0.485\textwidth}
+    \begin{triadcard}[equal height group=prov]
+      \triadbadge{#1}\hskip2mm{\large\bfseries #2}\par\vskip1.2ex
+      {\scriptsize\bfseries\color{triadPrimary}SET \par}{\small\ttfamily #3\par}\vskip1ex
+      {\scriptsize\bfseries\color{triadPrimary}AUTH\par}{\small #4\par}\vskip1ex
+      {\scriptsize\bfseries\color{triadPrimary}BEST FOR\par}{\small\color{triadMuted}#5\par}
+    \end{triadcard}
+  \end{minipage}}
+
+\begin{document}
+
+% ------------------------------------------------------------------- cover --
+\begin{frame}[plain,noframenumbering]
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[left color=white,right color=gwash] (current page.south west) rectangle (current page.north east);
+    \fill[triadPrimary] ([yshift=1.2mm]current page.south west) rectangle ([xshift=40mm]current page.south west);
+    \fill[gred] ([xshift=40mm,yshift=1.2mm]current page.south west) rectangle ([xshift=80mm]current page.south west);
+    \fill[gyellow] ([xshift=80mm,yshift=1.2mm]current page.south west) rectangle ([xshift=120mm]current page.south west);
+    \fill[triadSecondary] ([xshift=120mm,yshift=1.2mm]current page.south west) rectangle (current page.south east);
+    \node[anchor=east, inner sep=0] (pic) at ([xshift=-7mm,yshift=2mm]current page.east) {\includegraphics[width=0.52\paperwidth]{hd-overview.png}};
+    \draw[gnight!30, line width=0.6pt, rounded corners=1.5mm] (pic.south west) rectangle (pic.north east);
+    \node[anchor=west, inner sep=0, text width=0.38\paperwidth, align=left] at ([xshift=10mm,yshift=2mm]current page.west) {\raggedright\hyphenpenalty=10000%
+      \triadchip*{GOOGLE WORKSPACE}\par\vskip4mm
+      {\fontsize{30}{33}\selectfont\bfseries\color{triadInk} IT support that runs on {\color{triadPrimary}Gemini}\par}\vskip4mm
+      {\normalsize\color{triadMuted}File in Google Chat. Triage with Gemini. Run the queue from one console.\par}\vskip6mm
+      {\small\bfseries\color{triadInk}Gemini Service Desk\par}
+      {\footnotesize\color{triadMuted}Apps Script \textperiodcentered{} Sheets \textperiodcentered{} Gemini\par}};
+  \end{tikzpicture}
+\end{frame}
+
+% ----------------------------------------------------------------- problem --
+\begin{frame}{IT requests get lost between chat, email and spreadsheets}
+  \begin{minipage}[t]{0.235\textwidth}
+    \triadcardbox[equal height group=prob]{\faIcon{comment-dots}}{Requests scatter}{A DM here, an email there. Nothing has an ID.}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.235\textwidth}
+    \triadcardbox[equal height group=prob]{\faIcon{hourglass-half}}{Triage is manual}{Someone reads every message to set priority.}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.235\textwidth}
+    \triadcardbox[equal height group=prob]{\faIcon{stopwatch}}{SLAs are invisible}{Breaches show up after the user complains.}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.235\textwidth}
+    \triadcardbox[equal height group=prob]{\faIcon{eye-slash}}{No single view}{Leads can't see load, risk or trend.}
+  \end{minipage}
+  \vskip4ex
+  {\Large\bfseries Small teams need \triadhl{the tools they already use} to work together.\par}
+\end{frame}
+
+\begin{frame}[plain,noframenumbering]
+  \triadstatement[A Google Chat app, Gemini triage, a Sheets database and a Material 3 console, all in one Apps Script project.]{File in Chat. Triage with Gemini. Run it from one console.}
+\end{frame}
+
+% ==========================================================================
+\section{The product}
+% ==========================================================================
+
+\begin{frame}[plain]
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[gnight] (current page.south west) rectangle (current page.north east);
+    \node[anchor=north east, inner sep=0] (pic) at ([xshift=-7mm,yshift=-8mm]current page.north east) {\includegraphics[width=0.64\paperwidth]{hd-overview-dark.png}};
+    \draw[white!35!gnight, line width=0.6pt, rounded corners=1.5mm] (pic.south west) rectangle (pic.north east);
+    \node[anchor=south west, inner sep=0, text width=0.26\paperwidth, align=left] at ([xshift=9mm,yshift=10mm]current page.south west) {\raggedright\hyphenpenalty=10000%
+      \triadchip*{8 KPIs}\par\vskip1.5mm\triadchip*{5 CHARTS}\par\vskip1.5mm\triadchip*{LIGHT + DARK}\par\vskip5mm
+      {\fontsize{18}{21}\selectfont\bfseries\color{white} The whole queue, live in one view.\par}\vskip3mm
+      {\footnotesize\color{white!70!gnight}The Overview page in the dark theme (demo data).\par}};
+  \end{tikzpicture}
+\end{frame}
+
+\begin{frame}{People ask for help in plain English, in Google Chat}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.54\textwidth}
+      \vskip1mm
+      \triadquote[YOU TYPE]{my laptop won't connect to the VPN from home}
+      \triadquote[OR USE A COMMAND]{/ticket VPN drops every 10 minutes}
+      \triadquote[LEADS ASK]{/report}
+    \end{column}
+    \begin{column}{0.42\textwidth}
+      \centering\triadshot[0.86\linewidth]{chat-card.png}
+      {\scriptsize\color{triadMuted}Illustration of the Chat card: ticket fields, AI summary and actions.\par}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Gemini classifies every ticket the moment it is filed}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.58\textwidth}
+      \triadshot{hd-register.png}
+      \demonote
+    \end{column}
+    \begin{column}{0.38\textwidth}
+      \vskip1mm
+      \triaditem{\faIcon{layer-group}}{Priority, category, summary}{P1--P4, five categories, one line.}
+      \triaditem{\faIcon{file-code}}{Schema-constrained JSON}{No fragile parsing.}
+      \triaditem{\faIcon{shield-alt}}{Safe fallback}{Gemini down? The ticket still files.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Eight KPIs say where the queue stands, at a glance}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.38\textwidth}
+      \vskip1mm
+      \triaditem{\faIcon{chart-line}}{Change vs last period}{Each tile has a sparkline and a delta.}
+      \triaditem{\faIcon{clock}}{7, 14 or 30 days}{One switch re-scopes every number.}
+      \triaditem{\faIcon{route}}{Click to drill in}{A tile opens the matching queue view.}
+    \end{column}
+    \begin{column}{0.58\textwidth}
+      \triadshot{crop-kpis.png}
+      \demonote
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{See SLA risk before it becomes a breach}
+  \begin{minipage}[t]{0.32\textwidth}\raggedright
+    \triadshot{card-2.png}
+    \vskip0.8ex{\small\bfseries SLA health per priority\par}
+    {\scriptsize\color{triadMuted}On track, at risk (25\% of the window left) and breached.\par}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.32\textwidth}\raggedright
+    \triadshot{crop-heatmap.png}
+    \vskip0.8ex{\small\bfseries When tickets arrive\par}
+    {\scriptsize\color{triadMuted}Weekday $\times$ hour heatmap for staffing.\par}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.32\textwidth}\raggedright
+    \triadshot{crop-insights.png}
+    \vskip0.8ex{\small\bfseries Queue insights\par}
+    {\scriptsize\color{triadMuted}Oldest breach, backlog growth, top category, busiest agent.\par}
+  \end{minipage}
+  \vskip1.5ex
+  {\scriptsize\color{triadMuted}Targets: P1 4\,h \textperiodcentered{} P2 8\,h \textperiodcentered{} P3 24\,h \textperiodcentered{} P4 72\,h. Shown with demo data.\par}
+\end{frame}
+
+\begin{frame}{Find, filter and export any ticket}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.58\textwidth}
+      \triadshot{hd-queue.png}
+      \demonote
+    \end{column}
+    \begin{column}{0.38\textwidth}
+      \vskip1mm
+      \triaditem{\faIcon{search}}{Search and filter}{Status, priority, overdue, category, assignee, dates.}
+      \triaditem{\faIcon{clipboard-list}}{Saved views}{SLA breached, P1 active, unassigned, resolved.}
+      \triaditem{\faIcon{file-csv}}{CSV export}{Cells guarded against formula injection.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Every ticket gets a fix, an owner and a history}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.38\textwidth}
+      \vskip1mm
+      \triaditem{\faIcon{magic}}{Suggest a fix}{Gemini drafts steps from the ticket.}
+      \triaditem{\faIcon{user-check}}{Assign and update}{Status and owner in one click.}
+      \triaditem{\faIcon{history}}{Audit timeline}{Every change, who made it and when.}
+    \end{column}
+    \begin{column}{0.58\textwidth}
+      \triadshot{hd-ticket-fix.png}
+      \demonote
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Google's Material 3, on a desk or a phone}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.20\textwidth}
+      \centering\triadshot[0.82\linewidth]{mobile.png}
+    \end{column}
+    \begin{column}{0.76\textwidth}
+      {\setlength{\baselineskip}{6.2mm}\triadchip{GOOGLE SANS}\hskip1.6mm\triadchip{MATERIAL SYMBOLS}\hskip1.6mm\triadchip*{LIGHT + DARK}\par}
+      \vskip2ex
+      \begin{minipage}[t]{0.485\linewidth}
+        \triadcardbox[equal height group=m3]{\faIcon{palette}}{Tonal colour roles}{Google blue seed, state layers on every control.}
+      \end{minipage}\hfill
+      \begin{minipage}[t]{0.485\linewidth}
+        \triadcardbox[equal height group=m3]{\faIcon{mobile-alt}}{Adapts to the screen}{Drawer, then rail, then modal menu.}
+      \end{minipage}
+      \vskip2ex
+      {\large\bfseries Built to feel like \triadhl{part of Workspace}, not a bolt-on.\par}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ==========================================================================
+\section{How it works}
+% ==========================================================================
+
+\begin{frame}{One Apps Script project, Sheets as the record}
+  \centering
+  \begin{tikzpicture}[node distance=5mm and 5mm, font=\small]
+    \node[tnode soft, minimum width=30mm] (chat) {\faIcon{comments}\hskip1mm Google Chat};
+    \node[tnode soft, minimum width=30mm, below=of chat] (web) {\faIcon{desktop}\hskip1mm Web console};
+    \node[tnode soft, minimum width=30mm, below=of web] (cron) {\faIcon{clock}\hskip1mm Daily trigger};
+    \node[tnode, minimum width=30mm, right=of chat] (h) {ChatHandlers};
+    \node[tnode, minimum width=30mm, right=of web] (api) {DashboardApi};
+    \node[tnode, minimum width=30mm, right=of cron] (rep) {Reports};
+    \node[tnode alt, minimum width=30mm, minimum height=24mm, right=of api] (svc) {TicketService};
+    \node[tnode accent, minimum width=28mm, above right=1mm and 5mm of svc.east] (gem) {\faIcon{magic}\hskip1mm Gemini};
+    \node[tnode soft, minimum width=28mm, below right=1mm and 5mm of svc.east] (sheet) {\faIcon{table}\hskip1mm Google Sheets};
+    \draw[tarrow] (chat)--(h); \draw[tarrow] (web)--(api); \draw[tarrow] (cron)--(rep);
+    \draw[tarrow] (h)--(svc); \draw[tarrow] (api)--(svc); \draw[tarrow] (rep)--(svc);
+    \draw[tarrow accent] (svc.east)++(0,2mm) -- (gem.west);
+    \draw[tarrow strong] (svc.east)++(0,-2mm) -- (sheet.west);
+    \begin{scope}[on background layer]
+      \node[draw=triadMuted!40, dashed, rounded corners=3mm, inner sep=3mm, fit=(h)(rep)(svc), label={[font=\scriptsize\bfseries, text=triadMuted]above:APPS SCRIPT}] {};
+    \end{scope}
+  \end{tikzpicture}
+  \vskip2ex
+  {\small\color{triadMuted}Tickets, AuditLog and Settings sheets \textperiodcentered{} LockService for concurrent writes\par}
+\end{frame}
+
+\begin{frame}{Switch Gemini providers without changing code}
+  \pairbox{\faIcon{key}}{AI Studio API key}{GEMINI\_PROVIDER=apikey}{\texttt{GEMINI\_API\_KEY} in Script Properties.}{Pilots, small teams, the free tier.}\hfill
+  \pairbox{\faIcon{cloud}}{Vertex AI}{GEMINI\_PROVIDER=vertex}{Service account, own token.}{Enterprise projects and quotas.}
+  \vskip1.2ex
+  {\normalsize\bfseries Secrets live only in \triadhl{Script Properties}, never in code or git.\par}
+\end{frame}
+
+\begin{frame}{Hardened for a real help desk}
+  \begin{minipage}[t]{0.49\textwidth}
+    \triadcardbox[equal height group=h1]{\faIcon{lock}}{Safe concurrent writes}{LockService serialises sheet updates.}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.49\textwidth}
+    \triadcardbox[equal height group=h1]{\faIcon{sync-alt}}{Retries with backoff}{Exponential backoff on 429 and 5xx.}
+  \end{minipage}
+  \vskip2mm
+  \begin{minipage}[t]{0.49\textwidth}
+    \triadcardbox[equal height group=h2]{\faIcon{user-shield}}{Least-privilege scopes}{Five OAuth scopes, inputs validated server-side.}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.49\textwidth}
+    \triadcardbox[equal height group=h2]{\faIcon{clipboard-list}}{Everything audited}{Each change lands in the AuditLog sheet.}
+  \end{minipage}
+\end{frame}
+
+% ==========================================================================
+\section{Get started}
+% ==========================================================================
+
+\begin{frame}{Six steps from clone to live}
+  \vskip3mm
+  \triadtimeline[\footnotesize]{{clasp push}, {Run setupDatabase}, {Add a Gemini key}, {Configure Chat API}, {Deploy web app}, {Daily brief}}
+  \vskip3mm
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \triadkicker{IN THE BOX}\vskip1ex
+      \tick{Chat app, console, tests: one repo}
+      \tick{\texttt{smokeTest} checks Sheets + Gemini}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \triadkicker{CI ON EVERY PUSH}\vskip1ex
+      \tick{Syntax, JSON, command parity}
+      \tick{Optional push and remote tests}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{What you get, in numbers}
+  \begin{minipage}[t]{0.235\textwidth}
+    \begin{triadcard}[equal height group=num]
+      {\color{triadPrimary}\fontsize{34}{34}\selectfont\bfseries 7\par}\vskip0.8ex
+      {\small\color{triadMuted}Chat slash commands\par}
+    \end{triadcard}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.235\textwidth}
+    \begin{triadcard}[equal height group=num]
+      {\color{triadPrimary}\fontsize{34}{34}\selectfont\bfseries 4\par}\vskip0.8ex
+      {\small\color{triadMuted}console pages with deep links\par}
+    \end{triadcard}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.235\textwidth}
+    \begin{triadcard}[equal height group=num]
+      {\color{triadSecondary}\fontsize{34}{34}\selectfont\bfseries 8\par}\vskip0.8ex
+      {\small\color{triadMuted}live KPIs with trend deltas\par}
+    \end{triadcard}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.235\textwidth}
+    \begin{triadcard}[equal height group=num]
+      {\color{triadAccent!80!black}\fontsize{34}{34}\selectfont\bfseries \$0\par}\vskip0.8ex
+      {\small\color{triadMuted}extra infrastructure: Apps Script and Sheets\par}
+    \end{triadcard}
+  \end{minipage}
+  \vskip3ex
+  {\large\bfseries No servers to run. Gemini usage is billed by your chosen provider.\par}
+  \vskip2ex
+  {\small\color{triadMuted}\faIcon{github}\hskip1mm github.com/Yash-Kavaiya/gemini-servicedesk\par}
+\end{frame}
+
+\begin{frame}[plain,noframenumbering]
+  \triadstatement[github.com/Yash-Kavaiya/gemini-servicedesk]{Your help desk already lives in Workspace. Now it thinks.}
+\end{frame}
+
+\end{document}
